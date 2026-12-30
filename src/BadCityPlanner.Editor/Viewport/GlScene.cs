@@ -20,7 +20,7 @@ public sealed class GlScene : OpenGlControlBase
     private FlatBuffer _flat = null!;
     private readonly Dictionary<SolidMesh, (int First, uint Count)> _meshRanges = [];
     private readonly Dictionary<SolidMesh, (int First, uint Count)> _instanceRanges = [];
-    private readonly Dictionary<Model, ModelBuffer> _models = [];
+    private readonly Dictionary<TriangleMesh, ModelBuffer> _models = [];
     private readonly Dictionary<string, int> _modelUniforms = [];
     private SceneGeometry? _pendingGeometry, _geometry;
 

@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace BadCityPlanner.Core.Model;
 
-/// <summary>How the editor draws an object that has no model of its own.</summary>
+/// <summary>How the editor draws an object that has neither a model nor a building design.</summary>
 public enum ObjectShape { Box, Building, House, Tree, Palm, Bush, Rock, Streetlight, Marker }
 
 /// <summary>A kind of object that can be placed.</summary>
@@ -23,6 +23,8 @@ public sealed record ObjectType
     public string? Model { get; init; }
     /// <summary>Degrees that the model is turned before anything else, in steps of 90.</summary>
     public int ModelTurn { get; init; }
+    /// <summary>How it is built, for a building that was designed in the editor. A model goes before it.</summary>
+    public BuildingDesign? Building { get; init; }
     /// <summary>Custom properties that new objects start with.</summary>
     public ImmutableSortedDictionary<string, PropertyValue> Properties { get; init; } =
         ImmutableSortedDictionary<string, PropertyValue>.Empty;

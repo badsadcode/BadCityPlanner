@@ -159,7 +159,9 @@ internal static class Shaders
         layout(location = 2) in vec2 aUv;
         layout(location = 3) in vec4 aColor;
         layout(location = 4) in mat4 iTransform;
+        layout(location = 8) in vec4 iColor;
         uniform mat4 uViewProjection;
+        uniform float uObjectColor;
         out vec3 vWorld;
         out vec3 vNormal;
         out vec2 vUv;
@@ -171,7 +173,7 @@ internal static class Shaders
             vWorld = world.xyz;
             vNormal = m * (aNormal / squared);
             vUv = aUv;
-            vColor = aColor;
+            vColor = vec4(aColor.rgb * mix(vec3(1.0), iColor.rgb, uObjectColor), aColor.a);
             gl_Position = uViewProjection * world;
         }
         """;

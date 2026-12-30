@@ -39,7 +39,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private LibrarySection _section;
     [ObservableProperty] private LibraryItem? _selected;
     [ObservableProperty] private string _filter = "", _keyText = "", _modelText = "";
-    [ObservableProperty] private bool _isObject, _hasModel, _keepProportions;
+    [ObservableProperty] private bool _isObject, _hasModel, _hasDesign, _canDesign, _keepProportions;
 
     public LibraryViewModel(EditorSession session, IDialogs dialogs)
     {
@@ -142,7 +142,9 @@ public sealed partial class LibraryViewModel : ObservableObject
         KeyText = Selected is null ? "Nothing selected" : Selected.Key.StartsWith(NewPrefix, StringComparison.Ordinal) ? "New" : Selected.Key;
         var type = SelectedObject;
         HasModel = type?.Model is not null;
-        ModelText = type?.Model is not { } model ? "No model: the shape is used"
+        HasDesign = type is { Model: null, Building: not null };
+        CanDesign = type is { Model: null, Shape: ObjectShape.Box or ObjectShape.Building or ObjectShape.House };
+        ModelText = type?.Model is not { } model ? HasDesign ? "A designed building" : "No model: the shape is used"
             : !Draft.Models.TryGetValue(model, out var file) ? $"{model} is missing" : ModelCache.ProblemWith(file) ?? model;
         Properties.Refresh(Selected?.Key ?? "");
         DuplicateCommand.NotifyCanExecuteChanged();
@@ -155,7 +157,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         Fields.Add(Text<ObjectType>("Name", t => t.Name, (t, v) => t with { Name = v }));
         Fields.Add(Text<ObjectType>("Category", t => t.Category, (t, v) => t with { Category = v }));
         // The shape does not show behind a model, but markers are left out of exports either way.
-        if (SelectedObject is { Model: null } or { Shape: ObjectShape.Marker })
+        if (SelectedObject is { Model: null, Building: null } or { Shape: ObjectShape.Marker })
             Fields.Add(ChoiceField.Of("Shape", () => Get<ObjectType>()?.Shape ?? default, v => Change<ObjectType>(t => t with { Shape = v })));
         if (SelectedObject is { Model: not null })
             Fields.Add(new ChoiceField("Turn model", ["0°", "90°", "180°", "270°"], () => $"{Get<ObjectType>()?.ModelTurn ?? 0}°",
@@ -364,6 +366,23 @@ public sealed partial class LibraryViewModel : ObservableObject
     private void RemoveModel()
     {
         Change<ObjectType>(t => t with { Model = null, ModelTurn = 0 });
+        ShowFields();
+    }
+
+    [RelayCommand]
+    private async Task DesignBuilding()
+    {
+        if (SelectedObject is not { } type) return;
+        var used = _session.World.All<WorldObject>().Count(o => o.Type == type.Key);
+        if (await _dialogs.DesignBuilding(new(type, used, false, MainViewModel.ExamplesFor(Draft))) is not { } result) return;
+        Change<ObjectType>(_ => result.Type);
+        ShowFields();
+    }
+
+    [RelayCommand]
+    private void RemoveDesign()
+    {
+        Change<ObjectType>(t => t with { Building = null });
         ShowFields();
     }
 

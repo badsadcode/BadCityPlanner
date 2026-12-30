@@ -85,7 +85,7 @@ public class ExportTests
         var world = SampleIsland.Create();
         var objects = world.All<WorldObject>().Select(o => o.Id).ToHashSet();
         var glb = new Glb(world);
-        glb.Triangles.RemoveAll(t => objects.Contains(t.Node.Split(' ')[^1]));
+        glb.Triangles.RemoveAll(t => t.Node == "Model" || objects.Contains(t.Node.Split(' ')[^1]));
         // Checking every triangle for every point would take ages.
         var near = glb.Triangles.SelectMany(t =>
         {
@@ -109,6 +109,22 @@ public class ExportTests
             if (world.CurveOf(tunnel).Closest(p.Lift(0)).Distance > tunnel.GetHalfDeck())
                 Assert.True(stack[0].Height > world.Ground.Height(p) - 0.01f, $"The ground is missing at {p}");
         }
+    }
+
+    [Fact]
+    public void Designed_buildings_share_their_mesh_and_are_stretched()
+    {
+        var house = Library.Standard.FindObject("building.house")!;
+        var (a, b) = (house.Create(Vector3.Zero), house.Create(new(40, 0, 0)));
+        _t.Do(e => { e.Put(a); e.Put(b with { Size = b.Size * 2 }); });
+        var glb = new Glb(_t.World);
+        var (first, second) = (ModelOf(a.Id), ModelOf(b.Id));
+        Assert.Equal((int)first["mesh"]!, (int)second["mesh"]!);
+        Assert.Null(first["scale"]);
+        Assert.Equal([2f, 2, 2], second["scale"]!.AsArray().Select(v => (float)v!));
+        Assert.Contains(glb.Triangles, t => t.Material == "Wall #d9a77f");
+
+        JsonNode ModelOf(string id) => glb.Nodes.ElementAt((int)glb.NodeOf(id)["children"]![0]!);
     }
 
     [Fact]

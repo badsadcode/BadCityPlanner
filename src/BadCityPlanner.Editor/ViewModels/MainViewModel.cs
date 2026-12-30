@@ -59,6 +59,8 @@ public interface IDialogs
     /// <summary>Returns null when the dialog was cancelled, and never an empty text.</summary>
     Task<string?> AskText(string title, string label, string text);
     Task<string?> PickExportFile(string suggestedName);
+    /// <summary>Lets the user design a building. Returns null when that was cancelled.</summary>
+    Task<BuildingResult?> DesignBuilding(BuildingRequest request);
     /// <summary>Lets the user change the library of the open world.</summary>
     Task EditLibrary(EditorSession session);
     /// <summary>
@@ -82,7 +84,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private SurfaceItem[] _surfaces = [];
     [ObservableProperty] private string _notesTitle = "";
     [ObservableProperty] private NoteItem? _selectedNote;
-    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingGrid, _isDrawingSingleRoads, _isDrawingArea, _isFilling, _isShapingTerrain, _usesLibrary, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
+    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingGrid, _isDrawingSingleRoads, _isDrawingArea, _isFilling, _isShapingTerrain, _usesLibrary, _canLevelNew, _canDesign, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
 
     public MainViewModel(EditorSession session, IDialogs dialogs)
     {
@@ -239,6 +241,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(BrushRadius));
         OnPropertyChanged(nameof(SelectedPaletteItem));
         SaveGroupCommand.NotifyCanExecuteChanged();
+        CanDesign = Session.DesignableObject is not null;
         Hint = IsDrawingGrid ? "Click the corners of the outline. They snap to roads. Click the first one again, or press Enter, to finish. Esc keeps the result." : SelectedTool!.Hint;
         RefreshNotes();
         OnPropertyChanged(nameof(SelectedTool));
@@ -324,6 +327,25 @@ public sealed partial class MainViewModel : ObservableObject
                 default: return;
             }
         Session.SaveGroup(name, existing?.Key);
+    }
+
+    /// <summary>Designs of the standard library, also in worlds that do not have them, after the ones of this world.</summary>
+    internal static IReadOnlyList<ObjectType> ExamplesFor(Library library) =>
+        [.. library.Objects.Concat(StandardBuildings.All).Where(t => t.Building is not null).DistinctBy(t => t.Building)];
+
+    [RelayCommand]
+    private async Task NewBuilding()
+    {
+        var type = StandardBuildings.All.First() with { Key = "", Name = "New building" };
+        if (await _dialogs.DesignBuilding(new(type, 0, false, ExamplesFor(Session.Library))) is { } result) Session.SaveBuilding(result.Type, asNew: true, null);
+    }
+
+    [RelayCommand]
+    private async Task DesignBuilding()
+    {
+        if (Session.DesignableObject is not { } obj || Session.Library.FindObject(obj.Type) is not { } type) return;
+        var used = Session.World.All<WorldObject>().Count(o => o.Type == type.Key);
+        if (await _dialogs.DesignBuilding(new(type, used, true, ExamplesFor(Session.Library))) is { } result) Session.SaveBuilding(result.Type, result.AsNew, obj.Id);
     }
 
     [RelayCommand] private Task EditLibrary() => _dialogs.EditLibrary(Session);

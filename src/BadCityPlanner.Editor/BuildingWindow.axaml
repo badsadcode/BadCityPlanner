@@ -1,0 +1,84 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:BadCityPlanner.Editor.ViewModels"
+        xmlns:core="using:BadCityPlanner.Core.Model"
+        xmlns:ed="using:BadCityPlanner.Editor"
+        xmlns:view="using:BadCityPlanner.Editor.Viewport"
+        x:Class="BadCityPlanner.Editor.BuildingWindow"
+        x:DataType="vm:BuildingViewModel"
+        Title="Building designer"
+        Width="1280" Height="800" MinWidth="960" MinHeight="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource PanelBrush}">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
+    <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
+    <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
+    <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding RedoCommand}" />
+    <KeyBinding Gesture="Ctrl+D" Command="{Binding DuplicateBlockCommand}" />
+  </Window.KeyBindings>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,8">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <TextBlock Classes="muted" Text="{Binding UseText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button Content="Cancel" Command="{Binding CancelCommand}" />
+          <Button Content="Save as new" Command="{Binding SaveAsNewCommand}" IsVisible="{Binding MayBeNew}" ToolTip.Tip="Add another type to the library and leave this one as it was" />
+          <Button Classes="accent" Content="Save" Command="{Binding SaveCommand}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="Undo" Command="{Binding UndoCommand}" ToolTip.Tip="Ctrl+Z" />
+          <Button Content="Redo" Command="{Binding RedoCommand}" ToolTip.Tip="Ctrl+Y" />
+          <ComboBox ItemsSource="{Binding Examples}" SelectedItem="{Binding Example}" PlaceholderText="Start from…" MinWidth="150" ToolTip.Tip="Take over the design of another building">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="core:ObjectType"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Content="Surprise me" Command="{Binding SurpriseCommand}" ToolTip.Tip="Make up a building. Press it again for another one." />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="330,4,*,4,330">
+      <Grid RowDefinitions="330,*" Margin="10">
+        <Border CornerRadius="6" ClipToBounds="True" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+          <ed:BuildingPlan x:Name="Plan" ToolTip.ShowDelay="1200" ToolTip.Tip="Drag blocks to move them, drag the handles to resize. Double-click for the block below." />
+        </Border>
+        <DockPanel Grid.Row="1" Margin="0,8,0,0">
+          <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding SizeText}" Margin="0,0,0,6" />
+          <UniformGrid DockPanel.Dock="Bottom" Columns="2" ColumnSpacing="6" RowSpacing="6" Margin="0,8,0,0">
+            <Button Content="Add wing" Command="{Binding AddBlockCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="A new block next to the selected one" />
+            <Button Content="Add on top" Command="{Binding AddOnTopCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="A smaller block on the selected one" />
+            <Button Content="Duplicate" Command="{Binding DuplicateBlockCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Content="Delete" Command="{Binding DeleteBlockCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          </UniformGrid>
+          <ListBox ItemsSource="{Binding Blocks}" SelectedIndex="{Binding SelectedIndex}">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:BlockItem">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Detail}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Name}" />
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Grid>
+
+      <GridSplitter Grid.Column="1" Background="{StaticResource LineBrush}" />
+      <view:ScenePreview x:Name="Preview" Grid.Column="2" />
+      <TextBlock Grid.Column="2" FontSize="12" Foreground="White" Opacity="0.8" Text="Drag to turn, wheel to zoom" Margin="10" VerticalAlignment="Bottom" HorizontalAlignment="Left" IsHitTestVisible="False" />
+      <GridSplitter Grid.Column="3" Background="{StaticResource LineBrush}" />
+
+      <ScrollViewer Grid.Column="4" Margin="12,10,0,10">
+        <StackPanel Margin="0,0,14,0">
+          <TextBlock Classes="heading" Text="Building" Margin="0,0,0,4" />
+          <ItemsControl ItemsSource="{Binding Fields}" ItemTemplate="{StaticResource FieldRow}" />
+          <TextBlock Classes="heading" Text="Selected block" Margin="0,14,0,4" />
+          <ItemsControl ItemsSource="{Binding BlockFields}" ItemTemplate="{StaticResource FieldRow}" />
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</Window>

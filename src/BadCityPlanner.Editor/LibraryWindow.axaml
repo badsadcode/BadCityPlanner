@@ -72,10 +72,12 @@
                                ToolTip.Tip="The name used in files and exports. It never changes." />
           <StackPanel IsVisible="{Binding IsObject}" Margin="0,0,0,8" Spacing="6">
             <TextBlock Classes="muted" Text="{Binding ModelText}" TextWrapping="Wrap" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+              <Button Content="Design building…" Command="{Binding DesignBuildingCommand}" IsVisible="{Binding CanDesign}" />
               <Button Content="Choose model…" Command="{Binding ChooseModelCommand}" />
               <Button Content="Remove model" Command="{Binding RemoveModelCommand}" IsVisible="{Binding HasModel}" />
-            </StackPanel>
+              <Button Content="Remove design" Command="{Binding RemoveDesignCommand}" IsVisible="{Binding HasDesign}" />
+            </WrapPanel>
             <CheckBox Content="Keep proportions" IsChecked="{Binding KeepProportions}" ToolTip.Tip="Width, height and depth change together" />
           </StackPanel>
           <ItemsControl ItemsSource="{Binding Fields}" ItemTemplate="{StaticResource FieldRow}" />

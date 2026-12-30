@@ -206,6 +206,7 @@ public static class WorldExporter
     private sealed class ObjectExporter(GltfFile file, Library library)
     {
         private readonly Dictionary<(string Type, Vector3 Size, string Color), int?> _meshes = [];
+        private readonly Dictionary<(BuildingModel Building, string Color), int?> _buildings = [];
         private int? _windows;
 
         public int? MeshFor(WorldObject obj)
@@ -213,7 +214,7 @@ public static class WorldExporter
             var key = (obj.Type, obj.Size, obj.Color);
             // Markers tell a script where something is. Nobody should bump into them.
             var type = library.FindObject(obj.Type);
-            if (type?.Shape == ObjectShape.Marker || ModelOf(obj) is not null) return null;
+            if (type?.Shape == ObjectShape.Marker || ModelOf(obj) is not null || BuildingOf(obj) is not null) return null;
             if (_meshes.TryGetValue(key, out var mesh)) return mesh;
             var parts = new Dictionary<int, MeshPart>();
             foreach (var part in ObjectParts.Of(obj, type?.Shape ?? ObjectShape.Box)) Add(part, parts);
@@ -223,7 +224,7 @@ public static class WorldExporter
         /// <summary>The node with the model of an object, stretched to its size, or null when it has no model.</summary>
         public List<int>? ModelFor(WorldObject obj)
         {
-            if (ModelOf(obj) is not var (model, turn)) return null;
+            if (ModelOf(obj) is not var (model, turn)) return BuildingOf(obj) is { } building ? [NodeFor(building, obj)] : null;
             var isSideways = turn / 90 % 2 != 0;
             var size = isSideways ? new Vector3(obj.Size.Z, obj.Size.Y, obj.Size.X) : obj.Size;
             var scale = new Vector3(Scale(size.X, model.Size.X), Scale(size.Y, model.Size.Y), Scale(size.Z, model.Size.Z));
@@ -236,12 +237,47 @@ public static class WorldExporter
             static float Scale(float wanted, float actual) => actual <= 0 || Math.Abs(wanted - actual) < 0.0006f ? 1 : wanted / actual;
         }
 
+        /// <summary>Buildings of one type and colour share their mesh, whatever their size.</summary>
+        private int NodeFor(BuildingModel building, WorldObject obj)
+        {
+            if (!_buildings.TryGetValue((building, obj.Color), out var mesh))
+            {
+                var parts = new List<(int, MeshPart)>();
+                foreach (var (paint, corners) in building.Mesh.Triangles)
+                {
+                    var color = WorldColor.Parse(paint.Color ?? obj.Color);
+                    var part = new MeshPart();
+                    for (var i = 0; i < corners.Count; i += 3)
+                    {
+                        var normal = Vector3.Normalize(Vector3.Cross(corners[i + 1] - corners[i], corners[i + 2] - corners[i]));
+                        // In metres, so that a texture for bricks or tiles has the same size everywhere.
+                        var across = Math.Abs(normal.Y) > 0.99f ? Vector3.UnitX : Vector3.Normalize(Vector3.Cross(Vector3.UnitY, normal));
+                        var down = Vector3.Cross(across, normal);
+                        part.Add(Vertex(corners[i]), Vertex(corners[i + 1]), Vertex(corners[i + 2]));
+
+                        MeshVertex Vertex(Vector3 p) => new(p, normal, new(Vector3.Dot(p, across), Vector3.Dot(p, down)));
+                    }
+                    parts.Add((file.Material($"{paint.Name} {HexOf(color)}", color, roughness: paint.Name == "Glass" ? 0.15f : 0.95f), part));
+                }
+                _buildings[(building, obj.Color)] = mesh = file.Mesh($"{obj.Type} {obj.Color}", parts);
+            }
+            var scale = obj.Size / building.Size;
+            // A size that was not changed should come out as exactly 1.
+            if (Vector3.Distance(scale, Vector3.One) < 0.0001f) scale = Vector3.One;
+            return file.Stretched(file.Node("Model", mesh), Quaternion.Identity, scale);
+        }
+
+        private BuildingModel? BuildingOf(WorldObject obj) =>
+            library.FindObject(obj.Type) is { Shape: not ObjectShape.Marker, Building: { } design } ? BuildingModel.Of(design) : null;
+
+        private static string HexOf(Vector3 color) => $"#{(int)MathF.Round(color.X * 255):x2}{(int)MathF.Round(color.Y * 255):x2}{(int)MathF.Round(color.Z * 255):x2}";
+
         private (Model Model, int Turn)? ModelOf(WorldObject obj) =>
             library.FindObject(obj.Type) is { Shape: not ObjectShape.Marker } type && ModelCache.Find(library, type) is { } model ? (model, type.ModelTurn) : null;
 
         private void Add(ObjectPart part, Dictionary<int, MeshPart> parts)
         {
-            var hex = $"#{(int)MathF.Round(part.Color.X * 255):x2}{(int)MathF.Round(part.Color.Y * 255):x2}{(int)MathF.Round(part.Color.Z * 255):x2}";
+            var hex = HexOf(part.Color);
             var plain = part.Style == SolidStyle.Glow ? file.Material($"{hex} glow", part.Color, glows: true) : file.Material(hex, part.Color);
             Matrix4x4.Invert(part.Transform, out var inverse);
             var forNormals = Matrix4x4.Transpose(inverse);

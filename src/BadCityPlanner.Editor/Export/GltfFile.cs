@@ -145,7 +145,11 @@ internal sealed class GltfFile
     {
         // Meshes, materials and textures are shared by everything that uses the model.
         if (!_models.TryGetValue(model, out var imported)) _models[model] = imported = new ModelImporter(this, model.Source);
-        var node = Node("Model", position: position, children: imported.AddNodes());
+        return Stretched(Node("Model", position: position, children: imported.AddNodes()), rotation, scale);
+    }
+
+    public int Stretched(int node, Quaternion rotation, Vector3 scale)
+    {
         if (!rotation.IsIdentity) Nodes[node]!["rotation"] = new JsonArray(rotation.X, rotation.Y, rotation.Z, rotation.W);
         if (scale != Vector3.One) Nodes[node]!["scale"] = Numbers(scale);
         return node;

@@ -13,12 +13,12 @@ internal sealed class ModelBuffer
     private const int MaxTexture = 1024;
 
     private readonly GL _gl;
-    private readonly Model _model;
+    private readonly TriangleMesh _model;
     private readonly uint _vao, _vertices, _indices, _instances;
     private readonly uint[] _textures;
     private uint _count;
 
-    public unsafe ModelBuffer(GL gl, Model model)
+    public unsafe ModelBuffer(GL gl, TriangleMesh model)
     {
         (_gl, _model) = (gl, model);
         _vao = gl.GenVertexArray();
@@ -36,21 +36,21 @@ internal sealed class ModelBuffer
             at += numbers * sizeof(float);
         }
         gl.BindBuffer(BufferTargetARB.ArrayBuffer, _instances);
-        for (uint column = 0; column < 4; column++)
+        for (uint column = 0; column < 5; column++)
         {
             gl.EnableVertexAttribArray(4 + column);
-            gl.VertexAttribPointer(4 + column, 4, VertexAttribPointerType.Float, false, (uint)sizeof(Matrix4x4), (void*)(column * sizeof(Vector4)));
+            gl.VertexAttribPointer(4 + column, 4, VertexAttribPointerType.Float, false, (uint)sizeof(SolidInstance), (void*)(column * sizeof(Vector4)));
             gl.VertexAttribDivisor(4 + column, 1);
         }
         gl.BindVertexArray(0);
         _textures = [.. model.Images.Select(LoadTexture)];
     }
 
-    public void SetInstances(List<Matrix4x4> transforms)
+    public void SetInstances(List<SolidInstance> instances)
     {
-        _count = (uint)transforms.Count;
+        _count = (uint)instances.Count;
         _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _instances);
-        _gl.BufferData<Matrix4x4>(BufferTargetARB.ArrayBuffer, CollectionsMarshal.AsSpan(transforms), BufferUsageARB.DynamicDraw);
+        _gl.BufferData<SolidInstance>(BufferTargetARB.ArrayBuffer, CollectionsMarshal.AsSpan(instances), BufferUsageARB.DynamicDraw);
     }
 
     /// <summary>Draws all of them with the model program, which must be active.</summary>
@@ -63,6 +63,7 @@ internal sealed class ModelBuffer
             _gl.Uniform3(uniform("uGlow"), part.Glow);
             _gl.Uniform1(uniform("uCutoff"), part.Cutoff);
             _gl.Uniform1(uniform("uTwoSided"), part.TwoSided ? 1f : 0);
+            _gl.Uniform1(uniform("uObjectColor"), part.HasObjectColor ? 1f : 0);
             var texture = part.Image is { } image ? _textures[image] : 0;
             _gl.Uniform1(uniform("uHasTexture"), texture == 0 ? 0f : 1);
             _gl.BindTexture(TextureTarget.Texture2D, texture);

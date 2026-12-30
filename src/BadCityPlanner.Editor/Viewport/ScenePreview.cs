@@ -22,6 +22,8 @@ public sealed class ScenePreview : Panel
         ClipToBounds = true;
         Background = Brushes.Transparent;
         _scene.Camera = _camera;
+        // A little lower than in the editor, to see more of the walls.
+        _camera.Orbit(0, -0.25f);
         Children.Add(_scene);
     }
 

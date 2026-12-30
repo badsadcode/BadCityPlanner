@@ -61,6 +61,23 @@ Models must be binary glTF (`.glb`) with their textures inside and without Draco
 stand on the middle of their base, wherever their origin is. The editor shows their colours and textures in simple
 lighting; exports contain the full materials.
 
+## Buildings
+
+**New building…** below the place palette opens the building designer. For a building that is already there, select it
+and press **Design building…**, which is also in the library.
+
+A building is made of blocks: wings, towers, a smaller part on top of a larger one. Each has its own floors, windows,
+ground floor, doors, balconies and roof.
+
+- Drag blocks in the plan to move them and their handles to resize them; double-click for the block below. The arrow
+  keys move the selected one. The side towards you is the front, where the doors of a new building are.
+- **Add wing** and **Add on top** make another block that fits the selected one. Walls inside other blocks disappear.
+- **Start from…** takes over the design of another building. **Surprise me** makes one up.
+- "Walls" is only the usual colour: every building in the world can have its own. Tick "Own walls" for a block that
+  should keep one colour everywhere.
+- **Save** changes all buildings of that type. **Save as new** gives only the selected one a new type.
+- A building that you stretch in the world stretches its windows too. For more floors, change the design.
+
 ## Groups
 
 Build something once, such as a farm or a city block, and place it as often as you like. Select its objects, roads and
@@ -135,8 +152,8 @@ The file works in any engine that reads glTF. As an optional extra for Godot, th
 
 ## Code
 
-- `src/BadCityPlanner.Core`: world model, edits with undo, road network, file format. No UI; games and exporters can use it.
-- `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `Models` reads `.glb` files; `Export` writes glTF; `ViewModels` run the panels.
+- `src/BadCityPlanner.Core`: world model, edits with undo, road network, building meshes, file format. No UI; games and exporters can use it.
+- `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `BuildingViewModel` and `BuildingPlan` are the building designer; `Models` reads `.glb` files; `Export` writes glTF; `ViewModels` run the panels.
 - `tests/BadCityPlanner.Tests`
 - `godot`: optional, nothing else depends on it: the add-on that completes exported worlds in Godot, and a test drive.
 

@@ -56,7 +56,7 @@ public sealed class LibraryTests : IDisposable
         WorldStore.Save(_t.World, _folder);
         File.Delete(Path.Combine(_folder, "library.json"));
         foreach (var path in Directory.GetFiles(_folder, "*.json", SearchOption.AllDirectories))
-            File.WriteAllText(path, File.ReadAllText(path).Replace("\"formatVersion\": 5", "\"formatVersion\": 3").Replace("\"surface\": \"asphalt\"", "\"surface\": \"dirt\""));
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"formatVersion\": 6", "\"formatVersion\": 3").Replace("\"surface\": \"asphalt\"", "\"surface\": \"dirt\""));
 
         var loaded = WorldStore.Load(_folder);
         Assert.Empty(loaded.Warnings);

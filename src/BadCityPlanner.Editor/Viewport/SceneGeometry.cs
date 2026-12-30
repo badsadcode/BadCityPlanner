@@ -14,7 +14,7 @@ namespace BadCityPlanner.Editor.Viewport;
 public readonly record struct FlatVertex(Vector3 Position, Vector4 Color);
 
 /// <param name="Transform">From the unit shape to the world.</param>
-/// <param name="Color">RGB plus a <see cref="SolidStyle"/> in W.</param>
+/// <param name="Color">RGB plus a <see cref="SolidStyle"/> in W, which models do not use.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct SolidInstance(Matrix4x4 Transform, Vector4 Color);
 
@@ -56,8 +56,8 @@ public sealed class SceneGeometry
     public List<(FlatPass Pass, FlatPiece Piece)> Flat { get; } = [];
     public Dictionary<SolidMesh, List<SolidInstance>> Solids { get; } =
         Enum.GetValues<SolidMesh>().ToDictionary(m => m, _ => new List<SolidInstance>());
-    /// <summary>Where each model stands: from its unit box to the world.</summary>
-    public Dictionary<Model, List<Matrix4x4>> Models { get; } = [];
+    /// <summary>Where each model stands, and in which colour.</summary>
+    public Dictionary<TriangleMesh, List<SolidInstance>> Models { get; } = [];
 }
 
 /// <summary>
@@ -253,10 +253,11 @@ public sealed class SceneBuilder
     {
         var placement = Matrix4x4.CreateRotationY(float.DegreesToRadians(obj.Rotation)) * Matrix4x4.CreateTranslation(obj.Position);
         var type = _library.FindObject(obj.Type);
-        if (type is not null && ModelCache.Find(_library, type) is { } model)
+        if (type is not null && ModelCache.MeshOf(_library, type) is { } mesh)
         {
-            if (!_scene.Models.TryGetValue(model, out var instances)) _scene.Models[model] = instances = [];
-            instances.Add(Matrix4x4.CreateRotationY(float.DegreesToRadians(type.ModelTurn)) * Matrix4x4.CreateScale(obj.Size) * placement);
+            if (!_scene.Models.TryGetValue(mesh, out var instances)) _scene.Models[mesh] = instances = [];
+            var turn = mesh is Model ? Matrix4x4.CreateRotationY(float.DegreesToRadians(type.ModelTurn)) : Matrix4x4.Identity;
+            instances.Add(new(turn * Matrix4x4.CreateScale(obj.Size) * placement, new(WorldColor.Parse(obj.Color), 1)));
             return;
         }
         foreach (var part in ObjectParts.Of(obj, type?.Shape ?? ObjectShape.Box)) _scene.Solids[part.Mesh].Add(new(part.Transform * placement, new(part.Color, part.Style)));

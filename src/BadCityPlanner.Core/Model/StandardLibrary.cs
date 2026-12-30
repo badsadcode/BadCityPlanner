@@ -10,11 +10,7 @@ public sealed partial record Library
     {
         Objects =
         [
-            Building("building.house", "House", ObjectShape.House, new(10, 7, 12), "#d9a77f"),
-            Building("building.shop", "Shop", ObjectShape.Building, new(14, 6, 12), "#5fb7b0"),
-            Building("building.apartments", "Apartments", ObjectShape.Building, new(20, 24, 16), "#e08fa0"),
-            Building("building.tower", "Tower", ObjectShape.Building, new(26, 70, 26), "#7f9cc9"),
-            Building("building.warehouse", "Warehouse", ObjectShape.Box, new(34, 10, 22), "#9a9488"),
+            .. StandardBuildings.All,
 
             Object("nature.tree", "Tree", "Nature", ObjectShape.Tree, new(6, 9, 6), "#4f8f46"),
             Object("nature.palm", "Palm", "Nature", ObjectShape.Palm, new(6, 11, 6), "#5fa653"),
@@ -54,7 +50,4 @@ public sealed partial record Library
 
     private static ObjectType Object(string key, string name, string category, ObjectShape shape, Vector3 size, string color) =>
         new() { Key = key, Name = name, Category = category, Shape = shape, Size = size, Color = color };
-
-    private static ObjectType Building(string key, string name, ObjectShape shape, Vector3 size, string color) =>
-        Object(key, name, "Buildings", shape, size, color) with { LevelGround = true };
 }

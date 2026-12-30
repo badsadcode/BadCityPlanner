@@ -71,6 +71,7 @@ public static class LibraryStore
         {
             if (type.Size.X <= 0 || type.Size.Y <= 0 || type.Size.Z <= 0) throw new WorldFormatException($"{FileName}: the size of '{type.Key}' must be above zero.");
             if (type.ModelTurn % 90 != 0) throw new WorldFormatException($"{FileName}: modelTurn of '{type.Key}' must be a multiple of 90.");
+            if (type.Building?.FindProblem() is { } problem) throw new WorldFormatException($"{FileName}: '{type.Key}': {problem}.");
             if (type.Model is not { } model) continue;
             if (model.IndexOfAny(['/', '\\', ':']) >= 0 || !model.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
                 throw new WorldFormatException($"{FileName}: the model of '{type.Key}' must be the name of a .glb file in the {ModelsFolder} folder.");

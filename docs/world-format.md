@@ -1,4 +1,4 @@
-# World format, version 5
+# World format, version 6
 
 A world is a folder:
 
@@ -17,7 +17,7 @@ An entity lives in tile `floor(x / tileSize)`, `floor(z / tileSize)`. A road use
 an area its first point. When editing by hand you may leave an entity in the wrong tile; the next save moves it.
 
 Version 1 had no terrain and no `waterLevel`; version 2 had no bridges and tunnels;
-version 3 had no library; version 4 had no groups. Those worlds still open and are saved as version 5. Up to version 3
+version 3 had no library; version 4 had no groups; version 5 had no building designs. Those worlds still open and are saved as version 6. Up to version 3
 they get the standard library.
 
 Every entity has a unique `id`, a `name` (may be empty) and `properties`. IDs never change, so use them to refer to things.
@@ -56,10 +56,12 @@ worlds can take over with **Add library…**.
 
 ```json
 {
-  "formatVersion": 5,
+  "formatVersion": 6,
   "objects": [
     { "key": "farm.barn", "name": "Barn", "category": "Farm", "shape": "box", "size": [12, 8, 20], "color": "#b04a3a",
-      "levelGround": true, "model": "barn.glb", "modelTurn": 90, "properties": { "doors": 2 } }
+      "levelGround": true, "model": "barn.glb", "modelTurn": 90, "properties": { "doors": 2 } },
+    { "key": "farm.house", "name": "Farmhouse", "category": "Farm", "shape": "house", "size": [10, 9.6, 12], "color": "#d9a77f",
+      "building": { "blocks": [ { "size": [10, 12], "floors": 2, "doors": "front", "roof": "gable", "roofHeight": 3.2 } ] } }
   ],
   "surfaces": [ { "key": "water", "name": "Water", "color": "#2185a8", "liquid": true, "bed": "sand" } ],
   "roads": [ { "key": "street", "name": "Street", "surface": "asphalt", "lanes": 2, "laneWidth": 3.5, "sidewalkWidth": 2, "oneWay": false, "lines": true } ],
@@ -73,7 +75,9 @@ worlds can take over with **Add library…**.
   A change by hand does not reach them.
   - `model` is a file in `models/`. It is turned by `modelTurn` (0, 90, 180 or 270), stretched to the size of the
     object, and stands with the middle of its base on the position.
-  - `shape` is how an object without a model is drawn: `box`, `building`, `house`, `tree`, `palm`, `bush`, `rock`,
+  - `building` is a design from the building designer; a model goes before it. Like a model, it is stretched from its
+    own size to the size of the object. See [below](#building-designs).
+  - `shape` is how an object with neither of them is drawn: `box`, `building`, `house`, `tree`, `palm`, `bush`, `rock`,
     `streetlight` or `marker`. Markers have no mesh in exports.
 - **Surfaces**: `bed` is the ground below a liquid that is the base ground of the world. Where roads meet, surfaces later in the list cover earlier ones.
 - **Roads** in the world have all their settings themselves; a road type is only what new ones start with.
@@ -83,6 +87,32 @@ worlds can take over with **Add library…**.
     are above the ground at 0, 0 instead.
   - `waterLevel` is above the lowest ground on the outline, and `layer` starts at 0.
   - Nothing in the world refers to a group: copies are ordinary entities.
+
+### Building designs
+
+A design has `blocks`, a `trimColor` for frames, ledges and railings, and a `glassColor`. Left, right, front and back
+are as seen by someone who stands in front of the building. The middle of the rectangle around all blocks goes to the
+position of the object. Fields of a block, all optional:
+
+| Field | Meaning |
+|---|---|
+| `shape` | `box` or `round` |
+| `position`, `size`, `turn` | Middle (right, back), width and depth, and degrees counter-clockwise from above |
+| `bottom` | Metres above the ground where it starts |
+| `floors`, `floorHeight` | With 0 floors only the roof is left |
+| `wallColor` | Without it, walls have the colour of the object |
+| `windows` | `none`, `small`, `normal`, `tall`, `band` or `glass` |
+| `windowSpacing` | Metres from one window to the next, adjusted to fit the wall |
+| `groundFloor` | `windows`, `blank`, `shop`, `gates` or `open` (columns only) |
+| `doors`, `balconies`, `awnings` | `none`, `front`, `back`, `left`, `right`, `frontAndBack`, `leftAndRight` or `all` |
+| `ledges` | Thin bands around every floor |
+| `roof` | `flat`, `gable`, `hip`, `mansard`, `shed`, `sawtooth` or `dome` |
+| `roofHeight` | For a flat roof, the height of the wall around it |
+| `overhang`, `roofTurned`, `roofColor` | `roofTurned` changes the direction of the ridge or slope |
+| `chimney`, `mast` | Metres above the roof, 0 for none |
+| `equipment` | Air conditioning and a way up, on flat and mansard roofs |
+
+Heights in `size` of an object type count walls and roofs, not chimneys and masts.
 
 ## Terrain
 

@@ -60,6 +60,8 @@ internal sealed class WindowDialogs(Window owner) : IDialogs
         return await dialog.ShowDialog<string?>(owner);
     }
 
+    public Task<BuildingResult?> DesignBuilding(BuildingRequest request) => new BuildingWindow(request).ShowDialog<BuildingResult?>(owner);
+
     public Task EditLibrary(EditorSession session) => new LibraryWindow(session).ShowDialog(owner);
 
     public async Task<int> Ask(string title, string message, params string[] buttons)

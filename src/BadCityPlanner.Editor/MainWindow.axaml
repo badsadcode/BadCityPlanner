@@ -102,6 +102,8 @@
         <TextBox DockPanel.Dock="Top" PlaceholderText="Filter" Text="{Binding PaletteFilter}" IsVisible="{Binding IsPlacing}" Margin="8,0,8,6" />
         <Button DockPanel.Dock="Bottom" Content="Edit library…" Command="{Binding EditLibraryCommand}" IsVisible="{Binding UsesLibrary}" Margin="8,6,8,0"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Add your own types and models (Ctrl+L)" />
+        <Button DockPanel.Dock="Bottom" Content="New building…" Command="{Binding NewBuildingCommand}" IsVisible="{Binding IsPlacing}" Margin="8,6,8,0"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Design your own building and place it" />
         <Panel>
           <ed:FillPanel DataContext="{Binding Fill}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).IsFilling}" />
           <StackPanel IsVisible="{Binding IsShapingTerrain}">
@@ -170,6 +172,8 @@
           <ScrollViewer>
             <StackPanel Margin="0,0,12,0">
               <ItemsControl x:Name="FieldList" ItemsSource="{Binding Inspector.Fields}" ItemTemplate="{StaticResource FieldRow}" />
+              <Button Content="Design building…" Command="{Binding DesignBuildingCommand}" IsVisible="{Binding CanDesign}"
+                      Margin="0,8,0,0" ToolTip.Tip="Change its floors, windows, roof and wings, or make another building of it" />
               <Button Content="Level ground underneath" Command="{Binding Inspector.LevelGroundCommand}" IsVisible="{Binding Inspector.CanLevelGround}"
                       Margin="0,8,0,0" ToolTip.Tip="Fit the ground to the selected objects and roads (G)" />
               <Button Content="Save as group…" Command="{Binding SaveGroupCommand}" IsVisible="{Binding Inspector.CanMakeGroup}"

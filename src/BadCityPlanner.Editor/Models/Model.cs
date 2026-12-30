@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BadCityPlanner.Core.Model;
@@ -10,33 +9,15 @@ namespace BadCityPlanner.Editor.Models;
 /// <summary>The message says what is wrong with a model, in words for the person who chose it.</summary>
 public sealed class ModelException(string message, Exception? inner = null) : Exception(message, inner);
 
-[StructLayout(LayoutKind.Sequential)]
-public readonly record struct ModelVertex(Vector3 Position, Vector3 Normal, Vector2 Uv, Vector4 Color);
-
-/// <summary>Triangles of one material.</summary>
-/// <param name="FirstIndex">Where they start in the index list of the model.</param>
-/// <param name="IndexCount">Three per triangle.</param>
-/// <param name="Color">Multiplied with the colour of vertices and texture, as on screen.</param>
-/// <param name="Glow">Added to the lit colour.</param>
-/// <param name="Image">Index of the texture's image, or null.</param>
-/// <param name="Cutoff">Pixels with less alpha are left out.</param>
-/// <param name="TwoSided">Whether the back is lit like the front.</param>
-public sealed record ModelPart(int FirstIndex, int IndexCount, Vector4 Color, Vector3 Glow, int? Image, float Cutoff, bool TwoSided);
-
 /// <summary>
 /// A 3D model from a .glb file. The editor draws the vertices, which are stretched into a unit box that stands on the
 /// origin; the exporter copies the original, which is why that is kept too.
 /// </summary>
-public sealed class Model
+public sealed class Model : TriangleMesh
 {
     /// <summary>Lowest corner and size in the file, in metres.</summary>
     public Vector3 Min { get; }
     public Vector3 Size { get; }
-    public List<ModelVertex> Vertices { get; } = [];
-    public List<uint> Indices { get; } = [];
-    public List<ModelPart> Parts { get; } = [];
-    /// <summary>Encoded PNG, JPEG or WebP files.</summary>
-    public List<byte[]> Images { get; } = [];
     internal GlbReader Source { get; }
 
     /// <exception cref="ModelException">The file is damaged, or uses something the editor cannot read.</exception>
@@ -183,6 +164,10 @@ public static class ModelCache
     /// <summary>The model of a type, or null when it has none that can be shown.</summary>
     public static Model? Find(Library library, ObjectType type) =>
         type.Model is not null && library.Models.TryGetValue(type.Model, out var file) ? Read(file) as Model : null;
+
+    /// <summary>What a type looks like, or null when it only has a simple shape.</summary>
+    public static TriangleMesh? MeshOf(Library library, ObjectType type) =>
+        Find(library, type) ?? (type.Building is { } design ? BuildingModel.Of(design) : (TriangleMesh?)null);
 
     /// <summary>What is wrong with a file, or null when nothing is.</summary>
     public static string? ProblemWith(ModelFile file) => Read(file) as string;

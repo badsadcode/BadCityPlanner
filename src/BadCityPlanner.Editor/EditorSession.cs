@@ -181,6 +181,36 @@ public sealed class EditorSession
         Fill.Start(area.Points);
     }
 
+    /// <summary>The selected object, if it is the only thing selected and some kind of building.</summary>
+    public WorldObject? DesignableObject => _selection.Count == 1 && World.TryGet<WorldObject>(_selection.First(), out var obj) &&
+        Library.FindObject(obj.Type) is { Building: not null } or { Shape: ObjectShape.Building or ObjectShape.House } or { Shape: ObjectShape.Box, LevelGround: true } ? obj : null;
+
+    /// <summary>Puts a designed building into the library.</summary>
+    /// <param name="type">The type with its design.</param>
+    /// <param name="asNew">Whether it becomes another type. Otherwise it replaces the one with its key.</param>
+    /// <param name="objectId">The object that was designed, which becomes the new type, or null to go on and place it.</param>
+    public void SaveBuilding(ObjectType type, bool asNew, string? objectId)
+    {
+        if (!asNew)
+        {
+            if (Library.FindObject(type.Key) is { } old && !old.SameAs(type)) Edit("Design building", e => e.ChangeLibrary(Library with { Objects = Library.Objects.Replace(old, type) }));
+            return;
+        }
+        var wanted = $"{LibraryViewModel.Slug(type.Category)}.{LibraryViewModel.Slug(type.Name)}";
+        var key = wanted;
+        for (var i = 2; Library.FindObject(key) is not null; i++) key = $"{wanted}-{i}";
+        var added = type with { Key = key };
+        Edit("New building", e =>
+        {
+            e.Info = e.Info with { Library = Library with { Objects = Library.Objects.Add(added) } };
+            if (objectId is not null && e.Get<WorldObject>(objectId) is var obj && Library.FindObject(obj.Type) is { } before) e.Put(obj.Follow(before, added));
+        });
+        if (objectId is not null) return;
+        (PlaceKey, GroupKey) = (key, "");
+        SetTool(Tool.Place);
+        NotifyChanged();
+    }
+
     /// <summary>Objects, roads and areas can be part of a group. A single one hardly needs it.</summary>
     public bool CanMakeGroup => _selection.Where(id => World.TryGet<Entity>(id, out var e) && e is WorldObject or Road or Area).Take(2).Count() == 2;
 

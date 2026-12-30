@@ -195,7 +195,7 @@ public sealed class GroupTests : IDisposable
     {
         LibraryStore.Save(Library.Standard, _folder);
         var path = Path.Combine(_folder, "library.json");
-        var text = File.ReadAllText(path).Replace("\"formatVersion\": 5", "\"formatVersion\": 4");
+        var text = File.ReadAllText(path).Replace("\"formatVersion\": 6", "\"formatVersion\": 4");
         File.WriteAllText(path, text[..text.LastIndexOf(",\n  \"groups\"", StringComparison.Ordinal)] + "\n}\n");
         Assert.True(Library.Standard.SameAs(LibraryStore.Load(_folder)));
     }

@@ -29,11 +29,14 @@ Metres, Y up, X east, north is -Z: the same as in the [world format](world-forma
 - An object whose type has a model in the library has a child node `Model` with everything in that file: nodes,
   materials and textures. The child is moved and scaled so that it fits. Objects share the meshes and textures.
   Animations, bones, lights and cameras are left out.
+- A designed building also has a child node `Model`, scaled to the size of the object. Buildings of one design and
+  colour share the mesh. It is made of real geometry, one material per kind of part, with texture coordinates in metres.
 - Other objects have a simple shape as their mesh. Objects that look the same share it.
 - Markers are empty nodes, because a spawn point is not something to bump into.
 - Materials are named after the surfaces in the library, such as `Grass` or `Asphalt`. The other names are fixed:
   `Pavement`, `White line`, `Yellow line`, `Bridge concrete`, `Tunnel portal`, `Tunnel wall`, `Tunnel ceiling`. Simple
-  shapes use their colour, e.g. `#e08fa0`, with ` windows` or ` glow` behind it. Every name is there once; a second
+  shapes use their colour, e.g. `#e08fa0`, with ` windows` or ` glow` behind it. Parts of designed
+  buildings are called `Wall`, `Roof`, `Glass`, `Trim`, `Door`, `Metal` and `Chimney`, with their colour behind it. Every name is there once; a second
   material with the same name gets a number. Replace them in the engine by name.
 
 ## Good to know
