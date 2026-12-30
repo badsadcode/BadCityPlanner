@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Text;
 using Avalonia.Media;
 using BadCityPlanner.Core.Editing;
+using BadCityPlanner.Core.Geometry;
 using BadCityPlanner.Core.Model;
 using BadCityPlanner.Core.Storage;
 using BadCityPlanner.Editor.Models;
@@ -13,7 +14,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BadCityPlanner.Editor.ViewModels;
 
-public enum LibrarySection { Objects, Surfaces, Roads }
+public enum LibrarySection { Objects, Surfaces, Roads, Groups }
 
 /// <summary>One line in the list of the library window.</summary>
 public sealed partial class LibraryItem(string key) : ObservableObject
@@ -44,7 +45,12 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         (_session, _dialogs, Draft) = (session, dialogs, session.Library);
         Properties = new PropertyList(() => SelectedObject?.Properties, (_, _, edit) => Change<ObjectType>(t => t with { Properties = edit(t.Properties) }));
-        ShowItems(session.PlaceType?.Key);
+        if (session.PlaceGroup is { } group)
+        {
+            Section = LibrarySection.Groups;
+            ShowItems(group.Key);
+        }
+        else ShowItems(session.PlaceType?.Key);
     }
 
     public Library Draft { get; private set; }
@@ -61,6 +67,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     public bool ShowsSurfaces { get => Section == LibrarySection.Surfaces; set { if (value) Section = LibrarySection.Surfaces; } }
     public bool ShowsRoads { get => Section == LibrarySection.Roads; set { if (value) Section = LibrarySection.Roads; } }
 
+    public bool ShowsGroups { get => Section == LibrarySection.Groups; set { if (value) Section = LibrarySection.Groups; } }
+
     private ObjectType? SelectedObject => Section == LibrarySection.Objects && Selected is not null ? Draft.FindObject(Selected.Key) : null;
 
     // ---- List ----
@@ -72,6 +80,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowsObjects));
         OnPropertyChanged(nameof(ShowsSurfaces));
         OnPropertyChanged(nameof(ShowsRoads));
+        OnPropertyChanged(nameof(ShowsGroups));
     }
 
     partial void OnFilterChanged(string value) => ShowItems(Selected?.Key);
@@ -85,6 +94,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         {
             LibrarySection.Objects => Draft.Objects.OrderBy(t => t.Category, StringComparer.CurrentCultureIgnoreCase).Select(t => t.Key),
             LibrarySection.Surfaces => Draft.Surfaces.Select(t => t.Key),
+            LibrarySection.Groups => Draft.Groups.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => t.Key),
             _ => Draft.Roads.Select(t => t.Key)
         };
         foreach (var key in keys)
@@ -102,9 +112,10 @@ public sealed partial class LibraryViewModel : ObservableObject
         {
             LibrarySection.Objects => Draft.FindObject(item.Key) is { } t ? (t.Name, t.Category, t.Color) : default,
             LibrarySection.Surfaces => Draft.FindSurface(item.Key) is { } t ? (t.Name, t.Liquid ? "Liquid" : "", t.Color) : default,
+            LibrarySection.Groups => Draft.FindGroup(item.Key) is { } t ? (t.Name, t.Describe(), "") : default,
             _ => RoadOf(item.Key) is { } t ? (t.Name, t.Lanes == 1 ? "1 lane" : $"{t.Lanes} lanes", Draft.SurfaceOf(t.Surface).Color) : default
         };
-        item.Swatch = PaletteItem.SwatchOf(color);
+        item.Swatch = Section == LibrarySection.Groups ? null : PaletteItem.SwatchOf(color);
     }
 
     private RoadType? RoadOf(string key) => Draft.Roads.FirstOrDefault(r => r.Key == key);
@@ -120,6 +131,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             case LibrarySection.Objects when SelectedObject is not null: AddObjectFields(); break;
             case LibrarySection.Surfaces when Selected is not null: AddSurfaceFields(); break;
             case LibrarySection.Roads when Selected is not null: AddRoadFields(); break;
+            case LibrarySection.Groups when Selected is not null: Fields.Add(Text<Group>("Name", t => t.Name, (t, v) => t with { Name = v })); break;
         }
         RefreshRest();
     }
@@ -210,7 +222,8 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (Selected is not { Key: var key }) return null;
         object? selected = Section switch
         {
-            LibrarySection.Objects => Draft.FindObject(key), LibrarySection.Surfaces => Draft.FindSurface(key), _ => RoadOf(key)
+            LibrarySection.Objects => Draft.FindObject(key), LibrarySection.Surfaces => Draft.FindSurface(key),
+            LibrarySection.Groups => Draft.FindGroup(key), _ => RoadOf(key)
         };
         return selected as T;
     }
@@ -224,6 +237,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             ObjectType t => Draft with { Objects = Draft.Objects.Replace((ObjectType)(object)old, t) },
             SurfaceType t => Draft with { Surfaces = Draft.Surfaces.Replace((SurfaceType)(object)old, t) },
             RoadType t => Draft with { Roads = Draft.Roads.Replace((RoadType)(object)old, t) },
+            Group t => Draft with { Groups = Draft.Groups.Replace((Group)(object)old, t) },
             _ => Draft
         };
         // One field can change others, such as the width when the proportions stay.
@@ -256,6 +270,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         var key = NewKey();
         if (Get<ObjectType>() is { } o) Draft = Draft with { Objects = Draft.Objects.Add(o with { Key = key, Name = $"{o.Name} copy" }) };
         else if (Get<SurfaceType>() is { } s) Draft = Draft with { Surfaces = Draft.Surfaces.Add(s with { Key = key, Name = $"{s.Name} copy" }) };
+        else if (Get<Group>() is { } g) Draft = Draft with { Groups = Draft.Groups.Add(g with { Key = key, Name = $"{g.Name} copy" }) };
         else if (Get<RoadType>() is { } r) Draft = Draft with { Roads = Draft.Roads.Add(r with { Key = key, Name = $"{r.Name} copy" }) };
         Filter = "";
         ShowItems(key);
@@ -270,7 +285,9 @@ public sealed partial class LibraryViewModel : ObservableObject
         {
             case LibrarySection.Objects:
                 var count = world.All<WorldObject>().Count(o => o.Type == key);
-                if (count > 0 && await _dialogs.Ask("This type is in use", $"The world has {count} × {Selected.Name}. They are deleted together with the type. " +
+                var groups = Draft.Groups.Where(g => g.Objects.Any(o => o.Type == key)).Select(g => g.Name).ToList();
+                if (count + groups.Count > 0 && await _dialogs.Ask("This type is in use", $"The world has {count} × {Selected.Name}. They are deleted together with the type. " +
+                        (groups.Count > 0 ? $"These groups lose theirs too: {string.Join(", ", groups)}. " : "") +
                         "You can still cancel the window, or undo it later.", "Cancel", "Delete them too") != 1) return;
                 Draft = Draft with { Objects = Draft.Objects.RemoveAll(t => t.Key == key) };
                 break;
@@ -281,7 +298,8 @@ public sealed partial class LibraryViewModel : ObservableObject
                     .. world.All<Area>().Count(a => a.Surface == key) is > 0 and var areas ? [$"areas in the world ({areas})"] : Array.Empty<string>(),
                     .. world.All<Road>().Count(r => r.Surface == key) is > 0 and var roads ? [$"roads in the world ({roads})"] : Array.Empty<string>(),
                     .. Draft.Roads.Where(r => r.Surface == key).Select(r => $"the road type {r.Name}"),
-                    .. Draft.Surfaces.Where(s => s.Bed == key).Select(s => $"the bed of {s.Name}")
+                    .. Draft.Surfaces.Where(s => s.Bed == key).Select(s => $"the bed of {s.Name}"),
+                    .. Draft.Groups.Where(g => g.Areas.Any(a => a.Surface == key) || g.Roads.Any(r => r.Surface == key)).Select(g => $"the group {g.Name}")
                 ];
                 if (users.Length > 0)
                 {
@@ -289,6 +307,10 @@ public sealed partial class LibraryViewModel : ObservableObject
                     return;
                 }
                 Draft = Draft with { Surfaces = Draft.Surfaces.RemoveAll(t => t.Key == key) };
+                break;
+            case LibrarySection.Groups:
+                // What was placed from it does not need it any more.
+                Draft = Draft with { Groups = Draft.Groups.RemoveAll(t => t.Key == key) };
                 break;
             default:
                 // Roads have all their settings themselves, so they do not need their type any more.
@@ -356,7 +378,8 @@ public sealed partial class LibraryViewModel : ObservableObject
             [
                 .. other.Objects.Where(t => Draft.FindObject(t.Key) is { } mine && !mine.SameAs(t)).Select(t => t.Name),
                 .. other.Surfaces.Where(t => Draft.FindSurface(t.Key) is { } mine && mine != t).Select(t => t.Name),
-                .. other.Roads.Where(t => RoadOf(t.Key) is { } mine && mine != t).Select(t => t.Name)
+                .. other.Roads.Where(t => RoadOf(t.Key) is { } mine && mine != t).Select(t => t.Name),
+                .. other.Groups.Where(t => Draft.FindGroup(t.Key) is { } mine && !mine.SameAs(t)).Select(t => t.Name)
             ];
             var replace = false;
             if (different.Count > 0)
@@ -394,7 +417,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     private void Apply()
     {
         var (library, keys) = Finished();
-        if (SelectedObject is { } type) _session.PlaceKey = keys.GetValueOrDefault(type.Key, type.Key);
+        if (SelectedObject is { } type) (_session.PlaceKey, _session.GroupKey) = (keys.GetValueOrDefault(type.Key, type.Key), "");
+        if (Get<Group>() is { } group) _session.GroupKey = keys.GetValueOrDefault(group.Key, group.Key);
         if (!library.SameAs(_session.Library)) _session.Edit("Change library", e => e.ChangeLibrary(library));
         CloseRequested?.Invoke();
     }
@@ -408,11 +432,13 @@ public sealed partial class LibraryViewModel : ObservableObject
         Assign(Draft.Objects.Select(t => (t.Key, $"{Slug(t.Category)}.{Slug(t.Name)}")));
         Assign(Draft.Surfaces.Select(t => (t.Key, Slug(t.Name))));
         Assign(Draft.Roads.Select(t => (t.Key, Slug(t.Name))));
+        Assign(Draft.Groups.Select(t => (t.Key, Slug(t.Name))));
         return (Draft.WithoutUnusedModels() with
         {
             Objects = [.. Draft.Objects.Select(t => t with { Key = Final(t.Key) })],
             Surfaces = [.. Draft.Surfaces.Select(t => t with { Key = Final(t.Key), Bed = t.Bed is null ? null : Final(t.Bed) })],
-            Roads = [.. Draft.Roads.Select(t => t with { Key = Final(t.Key), Surface = Final(t.Surface) })]
+            Roads = [.. Draft.Roads.Select(t => t with { Key = Final(t.Key), Surface = Final(t.Surface) })],
+            Groups = [.. Draft.Groups.Select(t => t with { Key = Final(t.Key) })]
         }, keys);
 
         string Final(string key) => keys.GetValueOrDefault(key, key);
@@ -478,6 +504,19 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (SelectedObject is { } type)
             return (Show(ground, type.Create(Vector3.Zero)), new(0, type.Size.Y / 2, 0), Math.Max(3, type.Size.Length() * 1.7f));
         if (Get<SurfaceType>() is { } surface) return (Show(surface.Key), Vector3.Zero, 90);
+        if (Get<Group>() is { } chosen)
+        {
+            var world = Show(ground);
+            // Shows changed types already, as they will be once this is applied.
+            var library = Draft.FollowTypes(_session.Library);
+            if (library.FindGroup(chosen.Key) is not { } group) return null;
+            var edit = new WorldEdit(world);
+            edit.PlaceGroup(group, Vector2.Zero, 0, levelGround: false);
+            new EditHistory(world).Apply(edit.Build("Preview"));
+            var radius = group.Objects.Select(o => o.Position).Concat(group.RoadNodes.Select(n => n.Position)).Concat(group.Areas.SelectMany(a => a.Points.Select(p => p.Lift())))
+                .Max(p => p.Length());
+            return (world, Vector3.Zero, 15 + radius * 2.7f);
+        }
         if (Get<RoadType>() is not { } road) return null;
         return (Show(ground, new RoadNode { Id = "a", Position = new(-60, 0, 0) }, new RoadNode { Id = "b", Position = new(60, 0, 0) },
             road.Create() with { Id = "road", StartNode = "a", EndNode = "b" }), Vector3.Zero, 35 + road.Lanes * road.LaneWidth);

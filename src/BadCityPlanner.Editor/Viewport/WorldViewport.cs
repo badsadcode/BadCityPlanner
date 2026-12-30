@@ -164,8 +164,9 @@ public sealed class WorldViewport : Panel
         if (_drag is null) return;
         var drag = _drag;
         _drag = null;
-        e.Pointer.Capture(null);
+        // Before letting go of the pointer, because losing it clears the selection box.
         drag.End(_dragStarted);
+        e.Pointer.Capture(null);
         // A right click that did not turn the camera finishes what is being drawn.
         if (!_dragStarted && e.InitialPressMouseButton == MouseButton.Right) FinishDrawing();
         Redraw();
@@ -201,7 +202,7 @@ public sealed class WorldViewport : Panel
     private void UpdateCursor()
     {
         var ground = GroundAt(_pointer);
-        var deck = Session.Tool is Tool.Place or Tool.Note or Tool.Road && !Session.DrawsOutline ? DeckAt(_pointer) : null;
+        var deck = Session.Tool == Tool.Place && Session.PlaceGroup is null || Session.Tool is Tool.Note or Tool.Road && !Session.DrawsOutline ? DeckAt(_pointer) : null;
         Cursor3D = Session.Tool switch
         {
             Tool.Road when Session.DrawsGrid => ground is { } at ? RoadOperations.SnapPoint(Session.World, at, RoadSnapDistance) ?? SnapOnGround(at) : null,
@@ -288,6 +289,9 @@ public sealed class WorldViewport : Panel
             case Tool.Terrain:
                 _drag = new BrushDrag(this, position, invert: modifiers.HasFlag(KeyModifiers.Shift));
                 break;
+            case Tool.Place when Session.PlaceGroup is { } group:
+                Session.Edit($"Place {group.Name}", e => e.PlaceGroup(group, position.Flat(), PlaceRotation, Session.LevelGround));
+                break;
             case Tool.Place:
                 if (Session.PlaceType is not { } type) break;
                 var obj = type.Create(position, PlaceRotation);
@@ -329,6 +333,12 @@ public sealed class WorldViewport : Panel
         if (Pick(_pointer) is not { } hit)
         {
             _drag = new BoxSelectDrag(this, _pointer, modifiers.HasFlag(KeyModifiers.Shift));
+            return;
+        }
+        // Areas are often the land that everything stands on. Only a selected one moves, so that a box can start anywhere.
+        if (Session.World.TryGet<Area>(hit.Id, out _) && (modifiers.HasFlag(KeyModifiers.Shift) || !Session.Selection.Contains(hit.Id)))
+        {
+            _drag = new BoxSelectDrag(this, _pointer, modifiers.HasFlag(KeyModifiers.Shift), hit.Id);
             return;
         }
         if (modifiers.HasFlag(KeyModifiers.Shift))
@@ -631,7 +641,8 @@ public sealed class WorldViewport : Panel
         }
     }
 
-    private sealed class BoxSelectDrag(WorldViewport view, Point start, bool add) : IDrag
+    /// <param name="clicked">The area below the start, which is what a click without a drag is about.</param>
+    private sealed class BoxSelectDrag(WorldViewport view, Point start, bool add, string? clicked = null) : IDrag
     {
         public void Move(Point previous, Point current) => view.SelectionBox = new Rect(start, current).Normalize();
 
@@ -639,6 +650,12 @@ public sealed class WorldViewport : Panel
         {
             var box = view.SelectionBox;
             view.SelectionBox = null;
+            if (!moved && clicked is not null)
+            {
+                if (add) view.Session.ToggleSelected(clicked);
+                else view.Session.Select(clicked);
+                return;
+            }
             // Areas are left out: a box over a neighbourhood should not grab the ground below it.
             var found = moved && box is { } b
                 ? view.Session.World.Entities.Where(e => e is WorldObject or Road or Note && view.PositionsOf(e.Id)

@@ -81,7 +81,7 @@ public static class RoadOperations
 
     /// <summary>
     /// Builds a straight road between two nodes, with a junction wherever it crosses another road
-    /// at about the same height.
+    /// at about the same height. Where there is a straight road already, it is used instead of doubled.
     /// <paramref name="style"/> supplies lanes, widths and so on; its ID and ends are ignored.
     /// Returns the IDs of the new roads.
     /// </summary>
@@ -110,6 +110,14 @@ public static class RoadOperations
                 rest = second;
                 consumed = curveT;
             }
+        }
+
+        // Junctions of roads that run the same way are not crossings, but this road goes through them too.
+        foreach (var node in edit.All<RoadNode>())
+        {
+            var closest = RoadCurve.Of(style with { Arch = 0 }, from, to).Closest(node.Position);
+            if (closest.Distance > JunctionMergeDistance / 2 || stops.Any(s => s.NodeId == node.Id)) continue;
+            if (Math.Abs(node.Position.Y - HeightOf(edit, style, line.Point(closest.T))) < Clearance) stops.Add((closest.T, node.Id));
         }
 
         stops.Sort((a, b) => a.T.CompareTo(b.T));

@@ -18,7 +18,7 @@ public sealed record LoadResult(World World, IReadOnlyList<string> Warnings);
 /// <summary>Reads and writes a world folder. The layout is described in docs/world-format.md.</summary>
 public static partial class WorldStore
 {
-    public const int FormatVersion = 4;
+    public const int FormatVersion = 5;
     private const int OldestFormatVersion = 1;
     public const string WorldFileName = "world.json";
     private const string NotesFileName = "notes.json";
@@ -136,12 +136,9 @@ public static partial class WorldStore
         var notesPath = Path.Combine(folder, NotesFileName);
         if (File.Exists(notesPath)) entities.AddRange(ReadFile<NotesFile>(notesPath).Notes);
 
-        var duplicate = entities.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1);
-        if (duplicate is not null) throw new WorldFormatException($"ID '{duplicate.Key}' is used more than once.");
-
+        CheckEntities(entities);
         var hasLibrary = LibraryStore.Exists(folder);
         var world = new World(hasLibrary ? file.World with { Library = LibraryStore.Load(folder) } : file.World, entities);
-        CheckGeometry(world);
         List<string> warnings = [.. LibraryStore.FindMissing(world), .. FindBrokenReferences(world)];
         // Older worlds never had one: they were made with what is now the standard library.
         if (!hasLibrary && file.FormatVersion > 3) warnings.Insert(0, $"{LibraryStore.FileName} is missing. The standard library is used instead.");
@@ -164,8 +161,11 @@ public static partial class WorldStore
             [.. rows.SelectMany(r => r.Heights)]);
     }
 
-    private static void CheckGeometry(World world)
+    internal static void CheckEntities(List<Entity> entities)
     {
+        var duplicate = entities.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null) throw new WorldFormatException($"ID '{duplicate.Key}' is used more than once.");
+        var world = new World(entities: entities);
         foreach (var road in world.All<Road>())
         {
             foreach (var node in new[] { road.StartNode, road.EndNode })

@@ -12,11 +12,13 @@ using CommunityToolkit.Mvvm.Input;
 namespace BadCityPlanner.Editor.ViewModels;
 
 public sealed record ToolItem(Tool Tool, string Name, string Shortcut, string Hint, Geometry Icon);
-public sealed record PaletteItem(ObjectType Type)
+/// <summary>A type or a group that can be placed.</summary>
+public sealed record PaletteItem(string Key, string Name, string Category, IBrush? Swatch)
 {
-    public string Name => Type.Name;
-    public string Category => Type.Category;
-    public IBrush Swatch { get; } = SwatchOf(Type.Color);
+    public PaletteItem(ObjectType type) : this(type.Key, type.Name, type.Category, SwatchOf(type.Color)) { }
+    public PaletteItem(Group group) : this(group.Key, group.Name, "Group", null) => IsGroup = true;
+
+    public bool IsGroup { get; }
 
     /// <summary>Colours in files may be wrong; the map shows those in pink too.</summary>
     public static IBrush SwatchOf(string? color)
@@ -54,6 +56,8 @@ public interface IDialogs
     Task<string?> PickFolder(string title);
     /// <summary>Returns nothing when the dialog was cancelled.</summary>
     Task<IReadOnlyList<string>> PickFiles(string title, string kind, string pattern, bool many);
+    /// <summary>Returns null when the dialog was cancelled, and never an empty text.</summary>
+    Task<string?> AskText(string title, string label, string text);
     Task<string?> PickExportFile(string suggestedName);
     /// <summary>Lets the user change the library of the open world.</summary>
     Task EditLibrary(EditorSession session);
@@ -99,7 +103,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public static ToolItem[] Tools { get; } =
     [
-        new(Tool.Select, "Select", "V", "Click to select, drag to move, Shift adds. Q/E rotate, Del deletes, F focuses.",
+        new(Tool.Select, "Select", "V", "Click to select, drag to move or to draw a box, Shift adds. Q/E rotate, Del deletes, F focuses.",
             Geometry.Parse("M4,2 L4,20 L9,15 L12.5,22 L15,21 L11.5,14 L18,14 Z")),
         new(Tool.Place, "Place", "B", "Click to place. Q/E rotate, Esc stops.",
             Geometry.Parse("M3,21 L3,9 L10,9 L10,3 L21,3 L21,21 Z M12,6 L12,8 L14,8 L14,6 Z M16,6 L16,8 L18,8 L18,6 Z M12,11 L12,13 L14,13 L14,11 Z M16,11 L16,13 L18,13 L18,11 Z M5,12 L5,14 L7,14 L7,12 Z")),
@@ -131,8 +135,14 @@ public sealed partial class MainViewModel : ObservableObject
     }
     public PaletteItem? SelectedPaletteItem
     {
-        get => Palette.FirstOrDefault(p => p.Type == Session.PlaceType);
-        set { if (value is not null) Session.PlaceKey = value.Type.Key; }
+        get => Session.PlaceGroup is { } group ? Palette.FirstOrDefault(p => p.IsGroup && p.Key == group.Key)
+            : Palette.FirstOrDefault(p => !p.IsGroup && p.Key == Session.PlaceType?.Key);
+        set
+        {
+            if (value is null) return;
+            if (!value.IsGroup) Session.PlaceKey = value.Key;
+            Session.GroupKey = value.IsGroup ? value.Key : "";
+        }
     }
     public RoadItem? SelectedRoadType
     {
@@ -227,6 +237,8 @@ public sealed partial class MainViewModel : ObservableObject
         CanLevelNew = IsPlacing || IsDrawingGrid || IsDrawingSingleRoads && !IsBuildingRaised || IsFilling;
         OnPropertyChanged(nameof(PointHeight));
         OnPropertyChanged(nameof(BrushRadius));
+        OnPropertyChanged(nameof(SelectedPaletteItem));
+        SaveGroupCommand.NotifyCanExecuteChanged();
         Hint = IsDrawingGrid ? "Click the corners of the outline. They snap to roads. Click the first one again, or press Enter, to finish. Esc keeps the result." : SelectedTool!.Hint;
         RefreshNotes();
         OnPropertyChanged(nameof(SelectedTool));
@@ -242,12 +254,13 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _shownLibrary = Session.Library;
         // The lists forget their selection when they get new items.
-        var (place, road, surface) = (Session.PlaceKey, Session.RoadKey, Session.AreaKey);
-        Palette = [.. Session.Library.Objects.OrderBy(t => t.Category, StringComparer.CurrentCultureIgnoreCase).Select(t => new PaletteItem(t))
+        var (place, group, road, surface) = (Session.PlaceKey, Session.GroupKey, Session.RoadKey, Session.AreaKey);
+        Palette = [.. Session.Library.Groups.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).Select(g => new PaletteItem(g))
+            .Concat(Session.Library.Objects.OrderBy(t => t.Category, StringComparer.CurrentCultureIgnoreCase).Select(t => new PaletteItem(t)))
             .Where(p => p.Name.Contains(PaletteFilter, StringComparison.CurrentCultureIgnoreCase) || p.Category.Contains(PaletteFilter, StringComparison.CurrentCultureIgnoreCase))];
         RoadTypes = [.. Session.Library.Roads.Select(t => new RoadItem(t))];
         Surfaces = [.. Session.Library.Surfaces.Select(t => new SurfaceItem(t))];
-        (Session.PlaceKey, Session.RoadKey, Session.AreaKey) = (place, road, surface);
+        (Session.PlaceKey, Session.GroupKey, Session.RoadKey, Session.AreaKey) = (place, group, road, surface);
         OnPropertyChanged(nameof(SelectedPaletteItem));
         OnPropertyChanged(nameof(SelectedRoadType));
         OnPropertyChanged(nameof(SelectedSurface));
@@ -295,6 +308,23 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUndo))] private void Undo() => Session.History.Undo();
     [RelayCommand(CanExecute = nameof(CanRedo))] private void Redo() => Session.History.Redo();
     [RelayCommand] private void Duplicate() => Session.DuplicateSelection();
+
+    private bool CanSaveGroup => Session.CanMakeGroup;
+
+    [RelayCommand(CanExecute = nameof(CanSaveGroup))]
+    private async Task SaveGroup()
+    {
+        if (await _dialogs.AskText("Save as group", "Name of the group", "") is not { } name) return;
+        var existing = Session.Library.Groups.FirstOrDefault(g => string.Equals(g.Name, name, StringComparison.CurrentCultureIgnoreCase));
+        if (existing is not null)
+            switch (await _dialogs.Ask("Replace this group?", $"There already is a group called {existing.Name}. Copies that you placed earlier stay as they are.", "Keep both", "Replace it", "Cancel"))
+            {
+                case 0: existing = null; break;
+                case 1: break;
+                default: return;
+            }
+        Session.SaveGroup(name, existing?.Key);
+    }
 
     [RelayCommand] private Task EditLibrary() => _dialogs.EditLibrary(Session);
 

@@ -17,6 +17,7 @@ public static class LibraryStore
         public List<ObjectType> Objects { get; init; } = [];
         public List<SurfaceType> Surfaces { get; init; } = [];
         public List<RoadType> Roads { get; init; } = [];
+        public List<Group> Groups { get; init; } = [];
     }
 
     public static bool Exists(string folder) => File.Exists(Path.Combine(folder, FileName));
@@ -43,7 +44,7 @@ public static class LibraryStore
         WorldStore.WriteFile(Path.Combine(folder, FileName), new LibraryFile
         {
             FormatVersion = WorldStore.FormatVersion,
-            Objects = [.. library.Objects], Surfaces = [.. library.Surfaces], Roads = [.. library.Roads]
+            Objects = [.. library.Objects], Surfaces = [.. library.Surfaces], Roads = [.. library.Roads], Groups = [.. library.Groups]
         });
     }
 
@@ -54,8 +55,18 @@ public static class LibraryStore
         CheckKeys("object type", file.Objects.Select(t => t.Key));
         CheckKeys("surface", file.Surfaces.Select(t => t.Key));
         CheckKeys("road type", file.Roads.Select(t => t.Key));
+        CheckKeys("group", file.Groups.Select(t => t.Key));
+        foreach (var group in file.Groups)
+            try
+            {
+                WorldStore.CheckEntities(group.Entities.ToList());
+            }
+            catch (WorldFormatException e)
+            {
+                throw new WorldFormatException($"{FileName}: group '{group.Key}': {e.Message}", e);
+            }
 
-        var library = new Library { Objects = [.. file.Objects], Surfaces = [.. file.Surfaces], Roads = [.. file.Roads] };
+        var library = new Library { Objects = [.. file.Objects], Surfaces = [.. file.Surfaces], Roads = [.. file.Roads], Groups = [.. file.Groups] };
         foreach (var type in library.Objects)
         {
             if (type.Size.X <= 0 || type.Size.Y <= 0 || type.Size.Z <= 0) throw new WorldFormatException($"{FileName}: the size of '{type.Key}' must be above zero.");
@@ -91,6 +102,10 @@ public static class LibraryStore
         foreach (var surface in world.All<Area>().Select(a => a.Surface).Concat(world.All<Road>().Select(r => r.Surface))
                      .Append(world.Info.BaseSurface).Distinct().Where(s => library.FindSurface(s) is null))
             yield return $"Surface '{surface}' is not in the library. It is drawn in pink.";
+        foreach (var group in library.Groups)
+            foreach (var missing in group.Objects.Where(o => library.FindObject(o.Type) is null).Select(o => o.Type)
+                         .Concat(group.Areas.Select(a => a.Surface).Concat(group.Roads.Select(r => r.Surface)).Where(s => library.FindSurface(s) is null)).Distinct())
+                yield return $"The group '{group.Name}' uses '{missing}', which is not in the library.";
         foreach (var type in library.Objects)
             if (type.Model is not null && !library.Models.ContainsKey(type.Model))
                 yield return $"The model '{type.Model}' of '{type.Name}' is missing from the {ModelsFolder} folder.";

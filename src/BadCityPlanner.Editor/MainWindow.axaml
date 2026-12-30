@@ -16,6 +16,7 @@
     <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SaveAsCommand}" />
     <KeyBinding Gesture="Ctrl+E" Command="{Binding ExportCommand}" />
     <KeyBinding Gesture="Ctrl+L" Command="{Binding EditLibraryCommand}" />
+    <KeyBinding Gesture="Ctrl+G" Command="{Binding SaveGroupCommand}" />
     <KeyBinding Gesture="F5" Command="{Binding ReloadCommand}" />
     <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
     <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
@@ -171,6 +172,8 @@
               <ItemsControl x:Name="FieldList" ItemsSource="{Binding Inspector.Fields}" ItemTemplate="{StaticResource FieldRow}" />
               <Button Content="Level ground underneath" Command="{Binding Inspector.LevelGroundCommand}" IsVisible="{Binding Inspector.CanLevelGround}"
                       Margin="0,8,0,0" ToolTip.Tip="Fit the ground to the selected objects and roads (G)" />
+              <Button Content="Save as group…" Command="{Binding SaveGroupCommand}" IsVisible="{Binding Inspector.CanMakeGroup}"
+                      Margin="0,8,0,0" ToolTip.Tip="Keep the selection in the library, to place it again anywhere (Ctrl+G)" />
               <Button Content="Fill with objects…" Command="{Binding Inspector.FillAreaCommand}" IsVisible="{Binding Inspector.IsArea}"
                       Margin="0,8,0,0" ToolTip.Tip="Use its outline with the fill tool" />
               <ed:PropertyListView DataContext="{Binding Inspector.Properties}" />

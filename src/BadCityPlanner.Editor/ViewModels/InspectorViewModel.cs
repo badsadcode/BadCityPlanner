@@ -16,7 +16,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     private string _shape = "";
 
     [ObservableProperty] private string _title = "", _subtitle = "";
-    [ObservableProperty] private bool _canLevelGround, _isArea;
+    [ObservableProperty] private bool _canLevelGround, _isArea, _canMakeGroup;
 
     public InspectorViewModel(EditorSession session)
     {
@@ -53,6 +53,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         }
         Properties.Refresh(entity?.Id ?? "");
         IsArea = entity is Area;
+        CanMakeGroup = _session.CanMakeGroup;
         CanLevelGround = _session.Selection.Any(new WorldEdit(_session.World).CanLevelUnder);
         (Title, Subtitle) = entity is not null ? (TypeName(entity), entity.Id)
             : _session.Selection.Count > 1 ? ($"{_session.Selection.Count} selected", "Move, rotate, duplicate or delete them together")

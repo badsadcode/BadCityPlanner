@@ -2,6 +2,7 @@ using System.Numerics;
 using BadCityPlanner.Core.Editing;
 using BadCityPlanner.Core.Model;
 using BadCityPlanner.Core.Storage;
+using BadCityPlanner.Editor.ViewModels;
 
 namespace BadCityPlanner.Editor;
 
@@ -43,10 +44,13 @@ public sealed class EditorSession
     public Library Library => World.Info.Library;
     // What is chosen is remembered by key, so that it survives changes to the library.
     public string PlaceKey { get; set; } = "";
+    /// <summary>A group to place instead of a single object, or nothing.</summary>
+    public string GroupKey { get; set; } = "";
     public string RoadKey { get; set; } = "";
     public string AreaKey { get; set; } = "";
     /// <summary>What the next object will be, or null when the library has no objects.</summary>
     public ObjectType? PlaceType => Library.FindObject(PlaceKey) ?? Library.Objects.FirstOrDefault();
+    public Group? PlaceGroup => Library.FindGroup(GroupKey);
     public RoadType RoadType => Library.Roads.FirstOrDefault(r => r.Key == RoadKey) ?? Library.Roads.FirstOrDefault() ?? new RoadType { Key = "" };
     public SurfaceType AreaSurface => Library.FindSurface(AreaKey) ?? Library.Surfaces.FirstOrDefault(s => s.Liquid) ?? Library.SurfaceOf(World.Info.BaseSurface);
     public RoadStructure RoadStructure { get; set; }
@@ -175,6 +179,25 @@ public sealed class EditorSession
     {
         SetTool(Tool.Fill);
         Fill.Start(area.Points);
+    }
+
+    /// <summary>Objects, roads and areas can be part of a group. A single one hardly needs it.</summary>
+    public bool CanMakeGroup => _selection.Where(id => World.TryGet<Entity>(id, out var e) && e is WorldObject or Road or Area).Take(2).Count() == 2;
+
+    /// <summary>Adds the selection to the library, or replaces a group there, and gets ready to place it.</summary>
+    public void SaveGroup(string name, string? replacedKey = null)
+    {
+        var (key, wanted) = (replacedKey, LibraryViewModel.Slug(name));
+        for (var i = 1; key is null; i++)
+            if ((i == 1 ? wanted : $"{wanted}-{i}") is var free && Library.FindGroup(free) is null) key = free;
+        var group = World.ToGroup(_selection, key, name);
+        var index = Library.Groups.ToList().FindIndex(g => g.Key == key);
+        var groups = index < 0 ? Library.Groups.Add(group) : Library.Groups.SetItem(index, group);
+        Edit("Save group", e => e.Info = e.Info with { Library = Library with { Groups = groups } });
+        GroupKey = key;
+        Select();
+        SetTool(Tool.Place);
+        NotifyChanged();
     }
 
     public void DeleteSelection() => Edit("Delete", e => e.Delete(_selection));

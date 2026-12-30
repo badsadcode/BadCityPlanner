@@ -1,11 +1,11 @@
-# World format, version 4
+# World format, version 5
 
 A world is a folder:
 
 ```
 world.json            name, base ground, tile size, format version
 notes.json            all notes
-library.json          the types of objects, surfaces and roads that the world can use
+library.json          the types of objects, surfaces and roads that the world can use, and groups
 models/*.glb          the 3D models of those types
 tiles/tile_X_Z.json   everything else, split by position
 terrain/terrain_X_Z.json   ground heights, only where the ground is not flat
@@ -17,7 +17,8 @@ An entity lives in tile `floor(x / tileSize)`, `floor(z / tileSize)`. A road use
 an area its first point. When editing by hand you may leave an entity in the wrong tile; the next save moves it.
 
 Version 1 had no terrain and no `waterLevel`; version 2 had no bridges and tunnels;
-version 3 had no library. Those worlds still open, get the standard library, and are saved as version 4.
+version 3 had no library; version 4 had no groups. Those worlds still open and are saved as version 5. Up to version 3
+they get the standard library.
 
 Every entity has a unique `id`, a `name` (may be empty) and `properties`. IDs never change, so use them to refer to things.
 Unknown field names are errors, so typos do not get lost.
@@ -55,13 +56,14 @@ worlds can take over with **Add library…**.
 
 ```json
 {
-  "formatVersion": 4,
+  "formatVersion": 5,
   "objects": [
     { "key": "farm.barn", "name": "Barn", "category": "Farm", "shape": "box", "size": [12, 8, 20], "color": "#b04a3a",
       "levelGround": true, "model": "barn.glb", "modelTurn": 90, "properties": { "doors": 2 } }
   ],
   "surfaces": [ { "key": "water", "name": "Water", "color": "#2185a8", "liquid": true, "bed": "sand" } ],
-  "roads": [ { "key": "street", "name": "Street", "surface": "asphalt", "lanes": 2, "laneWidth": 3.5, "sidewalkWidth": 2, "oneWay": false, "lines": true } ]
+  "roads": [ { "key": "street", "name": "Street", "surface": "asphalt", "lanes": 2, "laneWidth": 3.5, "sidewalkWidth": 2, "oneWay": false, "lines": true } ],
+  "groups": [ { "key": "farm", "name": "Farm", "objects": [ … ], "roadNodes": [ … ], "roads": [ … ], "areas": [ … ] } ]
 }
 ```
 
@@ -75,6 +77,12 @@ worlds can take over with **Add library…**.
     `streetlight` or `marker`. Markers have no mesh in exports.
 - **Surfaces**: `bed` is the ground below a liquid that is the base ground of the world. Where roads meet, surfaces later in the list cover earlier ones.
 - **Roads** in the world have all their settings themselves; a road type is only what new ones start with.
+- **Groups** are pieces of map to place as a whole. They hold the same entities as a tile, with these differences:
+  - Everything is placed around 0, 0, and IDs only count inside the group. Placing it makes new ones.
+  - Heights are above the ground at the same spot, normally 0. Raised ends of bridges and tunnels, and things on them,
+    are above the ground at 0, 0 instead.
+  - `waterLevel` is above the lowest ground on the outline, and `layer` starts at 0.
+  - Nothing in the world refers to a group: copies are ordinary entities.
 
 ## Terrain
 

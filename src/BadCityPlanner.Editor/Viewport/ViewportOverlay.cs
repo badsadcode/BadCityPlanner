@@ -89,6 +89,9 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
         if (view.Cursor3D is not { } cursor) return;
         switch (Session.Tool)
         {
+            case Tool.Place when Session.PlaceGroup is { } group:
+                DrawGroup(context, group.At(Session.World.Ground, Session.Library, cursor.Flat(), view.PlaceRotation));
+                break;
             case Tool.Place:
                 if (Session.PlaceType is { } type) DrawBox(context, PreviewPen, type.Create(cursor, view.PlaceRotation));
                 break;
@@ -155,6 +158,24 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
         var origin = new Point(left.X + 7, left.Y - formatted.Height / 2);
         context.DrawRectangle(Dark, null, new RoundedRect(new Rect(left.X, origin.Y - 3, formatted.Width + 14, formatted.Height + 6), 5));
         context.DrawText(formatted, origin);
+    }
+
+    private void DrawGroup(DrawingContext context, Group group)
+    {
+        // Large groups are drawn on every move of the mouse, so they get by with less.
+        const int maxBoxes = 150;
+        foreach (var area in group.Areas) DrawOnGround(context, ThinPen, [.. area.Points.Append(area.Points[0]).Select(p => p.Lift())]);
+        var nodes = group.RoadNodes.ToDictionary(n => n.Id, n => n.Position);
+        foreach (var road in group.Roads)
+        {
+            var line = RoadCurve.Of(road, nodes[road.StartNode], nodes[road.EndNode]).Sample();
+            foreach (var side in new[] { Side(line, road.GetWidth() / 2), Side(line, -road.GetWidth() / 2) })
+                if (road.FollowsGround()) DrawOnGround(context, PreviewPen, side);
+                else DrawLine(context, PreviewPen, side);
+        }
+        foreach (var obj in group.Objects)
+            if (group.Objects.Length <= maxBoxes) DrawBox(context, ThinPen, obj);
+            else if (Footprint.Of(obj).Corners() is var c) DrawLine(context, ThinPen, [.. c.Append(c[0]).Select(p => p.Lift(obj.Position.Y))]);
     }
 
     private void DrawBox(DrawingContext context, IPen pen, WorldObject obj)

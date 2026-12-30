@@ -12,6 +12,7 @@ public static class LibraryOperations
     public static void ChangeLibrary(this WorldEdit edit, Library library)
     {
         var before = edit.Info.Library;
+        library = library.FollowTypes(before);
         edit.Info = edit.Info with { Library = library };
         var orphans = new List<string>();
         foreach (var obj in edit.All<WorldObject>())
@@ -22,6 +23,22 @@ public static class LibraryOperations
             else if (now != old) edit.Put(obj.Follow(old, now));
         }
         edit.Delete(orphans);
+    }
+
+    /// <summary>Changes the groups in a library like the objects in a world: those inside follow their types.</summary>
+    /// <param name="library">The library with the changed types.</param>
+    /// <param name="before">What the types were.</param>
+    public static Library FollowTypes(this Library library, Library before)
+    {
+        var groups = new List<Group>();
+        foreach (var group in library.Groups)
+        {
+            var objects = group.Objects.Where(o => before.FindObject(o.Type) is null || library.FindObject(o.Type) is not null)
+                .Select(o => before.FindObject(o.Type) is { } old && library.FindObject(o.Type) is { } now && now != old ? o.Follow(old, now) : o);
+            var changed = group with { Objects = [.. objects] };
+            if (!changed.IsEmpty) groups.Add(changed);
+        }
+        return library with { Groups = [.. groups] };
     }
 
     /// <summary>Turns an object into another type. It keeps what was changed on the object itself.</summary>

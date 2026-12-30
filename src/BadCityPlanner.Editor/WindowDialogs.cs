@@ -34,6 +34,32 @@ internal sealed class WindowDialogs(Window owner) : IDialogs
         return file?.TryGetLocalPath();
     }
 
+    public async Task<string?> AskText(string title, string label, string text)
+    {
+        var box = new TextBox { Text = text, MinWidth = 320 };
+        var ok = new Button { Content = "Save", IsDefault = true, IsEnabled = text.Trim().Length > 0, Classes = { "accent" } };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var dialog = new Window
+        {
+            Title = title, SizeToContent = SizeToContent.WidthAndHeight, CanResize = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = owner.Background,
+            Content = new StackPanel
+            {
+                Margin = new(20), Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = label }, box,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
+                }
+            }
+        };
+        box.TextChanged += (_, _) => ok.IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
+        ok.Click += (_, _) => dialog.Close(box.Text!.Trim());
+        cancel.Click += (_, _) => dialog.Close(null);
+        dialog.Opened += (_, _) => box.Focus();
+        return await dialog.ShowDialog<string?>(owner);
+    }
+
     public Task EditLibrary(EditorSession session) => new LibraryWindow(session).ShowDialog(owner);
 
     public async Task<int> Ask(string title, string message, params string[] buttons)

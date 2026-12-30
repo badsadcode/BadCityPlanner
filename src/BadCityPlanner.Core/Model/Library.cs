@@ -90,12 +90,14 @@ public sealed partial record Library
     /// <summary>Where roads meet, later surfaces cover earlier ones.</summary>
     public ImmutableArray<SurfaceType> Surfaces { get; init { field = value; _surfaces = ByKey(value, t => t.Key); } } = [];
     public ImmutableArray<RoadType> Roads { get; init; } = [];
+    public ImmutableArray<Group> Groups { get; init; } = [];
     /// <summary>The models that object types use, by file name.</summary>
     public ImmutableDictionary<string, ModelFile> Models { get; init; } =
         ImmutableDictionary.Create<string, ModelFile>(StringComparer.OrdinalIgnoreCase);
 
     public ObjectType? FindObject(string key) => _objects.GetValueOrDefault(key);
     public SurfaceType? FindSurface(string key) => _surfaces.GetValueOrDefault(key);
+    public Group? FindGroup(string key) => Groups.FirstOrDefault(g => g.Key == key);
     /// <summary>Unknown surfaces are hot pink, so that mistakes are easy to spot.</summary>
     public SurfaceType SurfaceOf(string key) => FindSurface(key) ?? new SurfaceType { Key = key, Name = key, Color = "#ff00ff" };
     public bool IsLiquid(string surface) => FindSurface(surface)?.Liquid == true;
@@ -134,13 +136,15 @@ public sealed partial record Library
         {
             Objects = Combine(Objects, objects, t => t.Key, replace),
             Surfaces = Combine(Surfaces, other.Surfaces, t => t.Key, replace),
-            Roads = Combine(Roads, other.Roads, t => t.Key, replace)
+            Roads = Combine(Roads, other.Roads, t => t.Key, replace),
+            Groups = Combine(Groups, other.Groups, t => t.Key, replace)
         }).WithoutUnusedModels();
     }
 
     public bool SameAs(Library other) =>
         Objects.Length == other.Objects.Length && Objects.Zip(other.Objects).All(p => p.First.SameAs(p.Second)) &&
-        Surfaces.SequenceEqual(other.Surfaces) && Roads.SequenceEqual(other.Roads) && Models.Count == other.Models.Count &&
+        Surfaces.SequenceEqual(other.Surfaces) && Roads.SequenceEqual(other.Roads) &&
+        Groups.Length == other.Groups.Length && Groups.Zip(other.Groups).All(p => p.First.SameAs(p.Second)) && Models.Count == other.Models.Count &&
         Models.All(m => other.Models.TryGetValue(m.Key, out var file) && file.SameAs(m.Value));
 
     public Library WithoutUnusedModels()

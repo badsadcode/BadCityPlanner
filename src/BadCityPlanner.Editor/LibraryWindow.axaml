@@ -30,18 +30,20 @@
     <Grid ColumnDefinitions="270,4,*,4,340">
       <DockPanel Margin="10">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
-          <StackPanel Orientation="Horizontal" Spacing="12">
+          <UniformGrid Columns="2">
             <RadioButton GroupName="Section" Content="Objects" IsChecked="{Binding ShowsObjects}" />
             <RadioButton GroupName="Section" Content="Surfaces" IsChecked="{Binding ShowsSurfaces}" />
             <RadioButton GroupName="Section" Content="Roads" IsChecked="{Binding ShowsRoads}" />
-          </StackPanel>
+            <RadioButton GroupName="Section" Content="Groups" IsChecked="{Binding ShowsGroups}" />
+          </UniformGrid>
           <TextBox PlaceholderText="Filter" Text="{Binding Filter}" />
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0">
           <Button Content="Add models (.glb)…" Command="{Binding AddModelsCommand}" IsVisible="{Binding ShowsObjects}" HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center" ToolTip.Tip="Makes one object type of each file" />
-          <UniformGrid Columns="3" ColumnSpacing="6">
-            <Button Content="Add" Command="{Binding AddCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          <TextBlock Classes="muted" Text="To make a group, select several things on the map and press Ctrl+G." TextWrapping="Wrap" IsVisible="{Binding ShowsGroups}" />
+          <UniformGrid Rows="1" ColumnSpacing="6">
+            <Button Content="Add" Command="{Binding AddCommand}" IsVisible="{Binding !ShowsGroups}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             <Button Content="Duplicate" Command="{Binding DuplicateCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             <Button Content="Delete" Command="{Binding DeleteCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
           </UniformGrid>

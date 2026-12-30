@@ -27,7 +27,7 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Right drag | Turn the camera (3D) or move the map (2D) |
 | Tab | Switch between 2D and 3D |
 | V, B, R, A, L, T, N | Select, Place, Road, Area, Fill, Terrain, Note |
-| Shift + click, drag over empty space | Select several things |
+| Shift + click, drag over the ground | Select several things. An area only moves when it is selected already |
 | Q / E | Rotate by 15° |
 | F | Focus the selection |
 | G | Level the ground under the selected objects and roads |
@@ -40,6 +40,7 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Ctrl+S, F5 | Save, read the files again |
 | Ctrl+E | Export as glTF |
 | Ctrl+L | Edit the library |
+| Ctrl+G | Save the selection as a group |
 
 Select a road to bend it with its round handles. Roads that cross get a junction.
 
@@ -59,6 +60,19 @@ Nothing in it is special, so change or delete what you do not need. Press **Libr
 Models must be binary glTF (`.glb`) with their textures inside and without Draco or meshopt compression. They
 stand on the middle of their base, wherever their origin is. The editor shows their colours and textures in simple
 lighting; exports contain the full materials.
+
+## Groups
+
+Build something once, such as a farm or a city block, and place it as often as you like. Select its objects, roads and
+areas and press **Save as group…** (Ctrl+G). It goes to the library and shows up at the top of the list of the place
+tool. Q and E turn it.
+
+- Copies are ordinary objects, roads and areas. Changing one, or the group, does not change the others.
+- Loose ends of its roads join roads that are close, and straight roads get junctions where they cross others.
+  Blocks placed side by side share the road between them. Curved roads only join at their ends.
+- Everything follows the ground at the new place. The shape of the ground itself and notes are not part of a group.
+- To change a group, place it, change the copy, and save that under the same name.
+- Groups travel with the library, so other worlds can take them over. Rename or delete them there.
 
 ## Fill
 
