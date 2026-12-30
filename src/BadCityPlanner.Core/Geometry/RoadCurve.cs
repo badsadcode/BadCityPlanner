@@ -6,11 +6,16 @@ namespace BadCityPlanner.Core.Geometry;
 /// <summary>The centre line of a road as a cubic Bezier. Straight roads get evenly spaced control points.</summary>
 public readonly record struct RoadCurve(Vector3 P0, Vector3 P1, Vector3 P2, Vector3 P3)
 {
-    public static RoadCurve Of(Road road, Vector3 start, Vector3 end) => new(
-        start,
-        start + (road.StartHandle ?? (end - start) / 3),
-        end + (road.EndHandle ?? (start - end) / 3),
-        end);
+    public static RoadCurve Of(Road road, Vector3 start, Vector3 end)
+    {
+        // Lifting both inner control points by 4/3 lifts the middle of the curve by exactly 1.
+        var lift = new Vector3(0, road.FollowsGround() ? 0 : road.Arch * 4 / 3, 0);
+        return new(
+            start,
+            start + (road.StartHandle ?? (end - start) / 3) + lift,
+            end + (road.EndHandle ?? (start - end) / 3) + lift,
+            end);
+    }
 
     public Vector3 Point(float t)
     {
@@ -68,6 +73,37 @@ public readonly record struct RoadCurve(Vector3 P0, Vector3 P1, Vector3 P2, Vect
         Vector3 ab = Vector3.Lerp(a, b, t), bc = Vector3.Lerp(b, c, t);
         var middle = Vector3.Lerp(ab, bc, t);
         return (new(P0, a, ab, middle), new(middle, bc, c, P3));
+    }
+
+    /// <summary>The stretch between two places on the curve, with exactly the same shape.</summary>
+    public RoadCurve Part(float from, float to)
+    {
+        var start = to <= 0 ? this : Split(to).First;
+        return from <= 0 ? start : start.Split(from / to).Second;
+    }
+
+    /// <summary>Quick test: false means that no part of the curve is this close to the position, seen from above.</summary>
+    public bool MayReach(Vector3 position, float distance)
+    {
+        // The curve stays inside the box around its control points.
+        Vector3 min = Vector3.Min(Vector3.Min(P0, P1), Vector3.Min(P2, P3)), max = Vector3.Max(Vector3.Max(P0, P1), Vector3.Max(P2, P3));
+        return position.X >= min.X - distance && position.X <= max.X + distance
+            && position.Z >= min.Z - distance && position.Z <= max.Z + distance;
+    }
+
+    /// <summary>Where a ray meets the road surface, when the surface is at the height of the curve.</summary>
+    public Vector3? Hit(Ray ray, float halfWidth)
+    {
+        // Start from a level plane and correct its height until it fits the curve at that place.
+        var height = Point(0.5f).Y;
+        for (var i = 0; i < 12; i++)
+        {
+            if (ray.HitGround(height) is not { } hit) return null;
+            var closest = Closest(hit);
+            if (Math.Abs(closest.Point.Y - height) < 0.05f) return closest.Distance <= halfWidth ? hit : null;
+            height = closest.Point.Y;
+        }
+        return null;
     }
 
     private int SegmentCount => IsStraight ? 1 : 24;

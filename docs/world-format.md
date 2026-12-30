@@ -1,4 +1,4 @@
-# World format, version 2
+# World format, version 3
 
 A world is a folder:
 
@@ -14,7 +14,8 @@ Units are metres. X is east, Y is up, **north is -Z**. Rotations are degrees aro
 An entity lives in tile `floor(x / tileSize)`, `floor(z / tileSize)`. A road uses its start node's position, and
 an area its first point. When editing by hand you may leave an entity in the wrong tile; the next save moves it.
 
-Version 1 had no terrain and no `waterLevel`; those worlds still open and are saved as version 2.
+Version 1 had no terrain and no `waterLevel`; version 2 had no bridges and tunnels. Those worlds
+still open and are saved as version 3.
 
 Every entity has a unique `id`, a `name` (may be empty) and `properties`. IDs never change, so use them to refer to things.
 Unknown field names are errors, so typos do not get lost.
@@ -38,6 +39,11 @@ Unknown field names are errors, so typos do not get lost.
 
 - **Objects:** `position` is the centre of the base. `type` comes from `ObjectCatalog.cs`; unknown types are kept and drawn as boxes.
 - **Roads** connect two nodes; roads sharing a node form a junction. With handles, a road is a cubic Bezier curve. Handles are relative to their own end. Without them it is straight. One-way roads run from start to end. `surface` is `asphalt` or `dirt`. `sidewalkWidth` is per side.
+  - `structure` is `ground`, `bridge` or `tunnel`. A ground road lies on the terrain: only its shape seen from above counts. A bridge or tunnel ignores the terrain and follows its curve in 3D, from the height of one node to the height of the other.
+  - `arch` is how many metres the middle of a bridge or tunnel is above that line; negative dips. To get the 3D curve, add `arch` × 4/3 to the height of both inner control points.
+  - Roads that cross without sharing a node pass over each other. The editor makes a junction only when they are less than 3 m apart in height.
+  - Things on a bridge, or in a tunnel, are at the height of its surface like anything else: positions are absolute.
+  - The terrain has no hole at a tunnel. The editor opens it where less than 6.3 m of ground is above the road surface; an engine has to do the same.
 - **Areas** are flat X/Z outlines. They follow the ground. Higher layers cover lower ones. `surface` is `grass`, `sand`, `concrete`, `dirt` or `water`. Water does not follow the ground: it is level at `waterLevel` (default 0), and higher ground sticks out.
 
 ## Terrain

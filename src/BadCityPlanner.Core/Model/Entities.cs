@@ -40,6 +40,12 @@ public sealed record RoadNode : Entity
 
 public enum RoadSurface { Asphalt, Dirt }
 
+/// <summary>
+/// Ground roads follow the terrain between their nodes. Bridges and tunnels ignore it and follow
+/// their own curve, height included.
+/// </summary>
+public enum RoadStructure { Ground, Bridge, Tunnel }
+
 /// <summary>A connection between two road nodes: straight, or a cubic curve when it has handles.</summary>
 public sealed record Road : Entity
 {
@@ -54,8 +60,14 @@ public sealed record Road : Entity
     public float SidewalkWidth { get; init; } = 2f;
     public bool OneWay { get; init; }
     public RoadSurface Surface { get; init; }
+    public RoadStructure Structure { get; init; }
+    /// <summary>How far the middle of a bridge or tunnel is above the line between its ends. Negative dips.</summary>
+    public float Arch { get; init; }
 
     public float GetWidth() => Lanes * LaneWidth;
+    /// <summary>From the centre line to the outer edge of a bridge deck, or to the wall of a tunnel.</summary>
+    public float GetHalfDeck() => GetWidth() / 2 + Math.Max(SidewalkWidth, 0.6f);
+    public bool FollowsGround() => Structure == RoadStructure.Ground;
 }
 
 public enum GroundSurface { Grass, Sand, Concrete, Dirt, Water }

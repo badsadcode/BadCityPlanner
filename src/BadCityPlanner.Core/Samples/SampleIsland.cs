@@ -33,6 +33,15 @@ public static class SampleIsland
         edit.LevelUnder(edit.Connect(edit.NodeAt(new(-150, 0, -20), 1), edit.NodeAt(new(-120, 0, -76), 1),
             street with { Name = "Lookout Track", Lanes = 1, SidewalkWidth = 0, Surface = RoadSurface.Dirt }));
 
+        // An islet to the east with an arched bridge, and a tunnel through the hill.
+        edit.Raise(new(330, -20), 60, 9);
+        edit.Put(Blob("Islet", GroundSurface.Grass, 3, new(330, -20), new(34, 30)));
+        edit.Connect(edit.NodeAt(new(190, 0, -20), 1), edit.NodeAt(new(312, 0, -20), 1),
+            street with { Name = "Starfish Bridge", Structure = RoadStructure.Bridge, Arch = 9 });
+        edit.Connect(edit.NodeAt(new(-60, 0, -80), 1), edit.NodeAt(new(-172, 0, -80), 1),
+            street with { Name = "Hill Tunnel", Structure = RoadStructure.Tunnel });
+        edit.Connect(edit.NodeAt(new(-172, 0, -80), 1), edit.NodeAt(new(-150, 0, -20), 1), street with { Name = "Tunnel Road" });
+
         string[] kinds = ["building.shop", "building.apartments", "building.tower", "building.house"];
         string[] colors = ["#f2a7b5", "#8fd3cf", "#f6d08b", "#b9a5e0", "#e8e2d4"];
         for (var column = 0; column < columns.Length - 1; column++)

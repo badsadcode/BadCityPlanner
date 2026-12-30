@@ -47,7 +47,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _showDoneNotes;
     [ObservableProperty] private string _notesTitle = "";
     [ObservableProperty] private NoteItem? _selectedNote;
-    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isShapingTerrain, _canLevelNew;
+    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isShapingTerrain, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
 
     public MainViewModel(EditorSession session, IDialogs dialogs)
     {
@@ -68,7 +68,7 @@ public sealed partial class MainViewModel : ObservableObject
             Geometry.Parse("M4,2 L4,20 L9,15 L12.5,22 L15,21 L11.5,14 L18,14 Z")),
         new(Tool.Place, "Place", "B", "Click to place. Q/E rotate, Esc stops.",
             Geometry.Parse("M3,21 L3,9 L10,9 L10,3 L21,3 L21,21 Z M12,6 L12,8 L14,8 L14,6 Z M16,6 L16,8 L18,8 L18,6 Z M12,11 L12,13 L14,13 L14,11 Z M16,11 L16,13 L18,13 L18,11 Z M5,12 L5,14 L7,14 L7,12 Z")),
-        new(Tool.Road, "Road", "R", "Click point after point. Crossings connect by themselves. Right click or Esc finishes.",
+        new(Tool.Road, "Road", "R", "Click point after point. Crossings connect by themselves. PageUp/PageDown set the height of bridge points. Esc finishes.",
             Geometry.Parse("M8,2 L2,22 L10.5,22 L11,17 L13,17 L13.5,22 L22,22 L16,2 L12.8,2 L12.9,6 L11.1,6 L11.2,2 Z M11.1,9 L12.9,9 L13,14 L11,14 Z")),
         new(Tool.Area, "Area", "A", "Click the corners. Click the first one again, or press Enter, to finish.",
             Geometry.Parse("M12,2 C12,2 4,11 4,15.5 C4,19.5 7.5,22 12,22 C16.5,22 20,19.5 20,15.5 C20,11 12,2 12,2 Z")),
@@ -119,6 +119,23 @@ public sealed partial class MainViewModel : ObservableObject
         get => TerrainModes.First(m => m.Mode == Session.TerrainMode);
         set { if (value is not null) Session.TerrainMode = value.Mode; }
     }
+    public static RoadStructure[] RoadStructures { get; } = Enum.GetValues<RoadStructure>();
+    public RoadStructure RoadStructure
+    {
+        get => Session.RoadStructure;
+        set
+        {
+            if (Session.RoadStructure == value) return;
+            Session.RoadStructure = value;
+            Session.PointHeight = 0;
+            Session.NotifyChanged();
+        }
+    }
+    // Empty boxes keep the last number.
+    public decimal? BridgeArch { get => (decimal)Session.BridgeArch; set => Session.BridgeArch = (float)(value ?? (decimal)Session.BridgeArch); }
+    public decimal? TunnelDip { get => (decimal)Session.TunnelDip; set => Session.TunnelDip = (float)(value ?? (decimal)Session.TunnelDip); }
+    public decimal? PointHeight { get => (decimal)Session.PointHeight; set => Session.PointHeight = (float)(value ?? (decimal)Session.PointHeight); }
+    public static decimal MaxPointHeight => (decimal)Viewport.WorldViewport.MaxPointHeight;
     public double BrushRadius
     {
         get => Session.BrushRadius;
@@ -149,7 +166,11 @@ public sealed partial class MainViewModel : ObservableObject
         IsDrawingRoad = Session.Tool == Tool.Road;
         IsDrawingArea = Session.Tool == Tool.Area;
         IsShapingTerrain = Session.Tool == Tool.Terrain;
-        CanLevelNew = IsPlacing || IsDrawingRoad;
+        IsBuildingBridge = Session.RoadStructure == RoadStructure.Bridge;
+        IsBuildingTunnel = Session.RoadStructure == RoadStructure.Tunnel;
+        IsBuildingRaised = IsBuildingBridge || IsBuildingTunnel;
+        CanLevelNew = IsPlacing || IsDrawingRoad && !IsBuildingRaised;
+        OnPropertyChanged(nameof(PointHeight));
         OnPropertyChanged(nameof(BrushRadius));
         Hint = SelectedTool!.Hint;
         RefreshNotes();

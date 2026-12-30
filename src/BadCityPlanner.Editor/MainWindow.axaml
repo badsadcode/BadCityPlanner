@@ -99,6 +99,22 @@
           </ListBox.ItemTemplate>
         </ListBox>
         <DockPanel Grid.Row="1" Margin="0,10,0,0">
+        <StackPanel DockPanel.Dock="Top" IsVisible="{Binding IsDrawingRoad}" Margin="8,0,8,10" Spacing="4">
+          <TextBlock Classes="muted" Text="Build as" />
+          <ComboBox ItemsSource="{x:Static vm:MainViewModel.RoadStructures}" SelectedItem="{Binding RoadStructure}" HorizontalAlignment="Stretch" />
+          <StackPanel IsVisible="{Binding IsBuildingBridge}" Spacing="4">
+            <TextBlock Classes="muted" Text="Arch in the middle (m)" />
+            <NumericUpDown Value="{Binding BridgeArch}" Minimum="0" Maximum="200" FormatString="0.##" />
+            <TextBlock Classes="muted" Text="Next point above ground (m)" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding IsBuildingTunnel}" Spacing="4">
+            <TextBlock Classes="muted" Text="Dip in the middle (m)" />
+            <NumericUpDown Value="{Binding TunnelDip}" Minimum="0" Maximum="200" FormatString="0.##" />
+            <TextBlock Classes="muted" Text="Next point below ground (m)" />
+          </StackPanel>
+          <NumericUpDown Value="{Binding PointHeight}" Minimum="0" Maximum="{x:Static vm:MainViewModel.MaxPointHeight}" FormatString="0.##"
+                         IsVisible="{Binding IsBuildingRaised}" ToolTip.Tip="PageUp and PageDown change this while you draw" />
+        </StackPanel>
         <CheckBox DockPanel.Dock="Top" Content="Level the ground" IsChecked="{Binding LevelGround}" IsVisible="{Binding CanLevelNew}" Margin="8,0,0,6"
                   ToolTip.Tip="Make the ground fit new buildings and roads" />
         <Panel>

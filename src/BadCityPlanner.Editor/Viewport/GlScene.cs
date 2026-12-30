@@ -77,7 +77,7 @@ public sealed class GlScene : OpenGlControlBase
         _gl.Disable(EnableCap.CullFace);
         _gl.Disable(EnableCap.ScissorTest);
         _gl.DepthMask(true);
-        _gl.Clear(ClearBufferMask.DepthBufferBit);
+        _gl.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
         _gl.Disable(EnableCap.DepthTest);
 
         DrawFullscreen(_skyProgram, () => _gl.Uniform1(Location(_skyProgram, "uHorizon"), Camera.Horizon));
@@ -116,9 +116,14 @@ public sealed class GlScene : OpenGlControlBase
     private void DrawFlat(FlatBatch batch)
     {
         var (pass, first, count) = batch;
+        if (pass == FlatPass.Hole)
+        {
+            OpenHole(first, count);
+            return;
+        }
         if (pass == FlatPass.Backdrop) _gl.Disable(EnableCap.DepthTest);
         else _gl.Enable(EnableCap.DepthTest);
-        var onTop = pass is FlatPass.Paint or FlatPass.Water;
+        var onTop = pass is FlatPass.Paint or FlatPass.Water or FlatPass.DeckPaint;
         if (onTop) _gl.Enable(EnableCap.PolygonOffsetFill);
         _gl.DepthMask(!onTop);
         _gl.DrawArrays(PrimitiveType.Triangles, first, (uint)count);
@@ -130,6 +135,35 @@ public sealed class GlScene : OpenGlControlBase
         _gl.ColorMask(false, false, false, false);
         _gl.DrawArrays(PrimitiveType.Triangles, first, (uint)count);
         _gl.ColorMask(true, true, true, true);
+    }
+
+    /// <summary>
+    /// Marks the pixels where the opening itself is what you see of the ground, not a hill or water in front
+    /// of it, and forgets the depth there. Whatever is drawn next shows through the ground.
+    /// </summary>
+    private void OpenHole(int first, int count)
+    {
+        _gl.ColorMask(false, false, false, false);
+        _gl.Enable(EnableCap.StencilTest);
+        _gl.Enable(EnableCap.DepthTest);
+        _gl.Enable(EnableCap.PolygonOffsetFill);
+        _gl.DepthMask(false);
+        _gl.StencilFunc(StencilFunction.Always, 1, 0xff);
+        _gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
+        _gl.DrawArrays(PrimitiveType.Triangles, first, (uint)count);
+        _gl.Disable(EnableCap.PolygonOffsetFill);
+
+        // The full screen triangle is as far away as possible. It also wipes the marks for the next frame.
+        _gl.DepthMask(true);
+        _gl.DepthFunc(DepthFunction.Always);
+        _gl.StencilFunc(StencilFunction.Equal, 1, 0xff);
+        _gl.StencilOp(StencilOp.Keep, StencilOp.Zero, StencilOp.Zero);
+        DrawFullscreen(_skyProgram, () => { });
+        _gl.DepthFunc(DepthFunction.Lequal);
+        _gl.Disable(EnableCap.StencilTest);
+        _gl.ColorMask(true, true, true, true);
+        _gl.UseProgram(_flatProgram);
+        _flat.Bind();
     }
 
     private void DrawFullscreen(uint program, Action setUniforms)
@@ -222,11 +256,11 @@ public sealed class GlScene : OpenGlControlBase
         _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples, InternalFormat.Rgba8, width, height);
         _depthBuffer = _gl.GenRenderbuffer();
         _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _depthBuffer);
-        _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples, InternalFormat.DepthComponent24, width, height);
+        _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples, InternalFormat.Depth24Stencil8, width, height);
         _sampledFrame = _gl.GenFramebuffer();
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _sampledFrame);
         _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, _colorBuffer);
-        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, RenderbufferTarget.Renderbuffer, _depthBuffer);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, _depthBuffer);
         CheckFrame();
 
         _resolvedTexture = _gl.GenTexture();

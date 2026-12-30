@@ -16,6 +16,7 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
         Done = Brush.Parse("#5fd39a"), Dark = Brush.Parse("#e61a1626"), Light = Brush.Parse("#f4f0ff");
     private static readonly IPen SelectionPen = new Pen(Accent, 2), PreviewPen = new Pen(Accent, 2, DashStyle.Dash),
         ThinPen = new Pen(Accent, 1), PinPen = new Pen(Dark, 1.5), RangePen = new Pen(Brush.Parse("#6fb7ff"), 1.5, DashStyle.Dash);
+    private static readonly IPen TunnelPen = new Pen(Brush.Parse("#c0f4f0ff"), 1.5, DashStyle.Dash);
     private const double PinRadius = 9, PinHeight = 26;
 
     private Camera Camera => view.Camera;
@@ -28,6 +29,13 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
     {
         if (view.GraphicsFailed)
             DrawText(context, "The map cannot be drawn: OpenGL did not start. Updating the graphics driver usually helps.", new Point(20, 30));
+        // Tunnels are out of sight, but not out of mind.
+        foreach (var road in Session.World.All<Road>().Where(r => r.Structure == RoadStructure.Tunnel))
+        {
+            var line = Session.World.CurveOf(road).Sample();
+            DrawLine(context, TunnelPen, Side(line, road.GetHalfDeck()));
+            DrawLine(context, TunnelPen, Side(line, -road.GetHalfDeck()));
+        }
         foreach (var id in Session.Selection)
             if (Session.World.TryGet<Entity>(id, out var entity)) DrawSelected(context, entity);
         DrawHandles(context);
@@ -48,8 +56,9 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
             case Road road:
                 var line = Session.World.CurveOf(road).Sample();
                 var half = road.GetWidth() / 2;
-                DrawOnGround(context, SelectionPen, Side(line, half));
-                DrawOnGround(context, SelectionPen, Side(line, -half));
+                foreach (var side in new[] { Side(line, half), Side(line, -half) })
+                    if (road.FollowsGround()) DrawOnGround(context, SelectionPen, side);
+                    else DrawLine(context, SelectionPen, side);
                 break;
             case Area area:
                 Vector3[] outline = [.. area.Points.Append(area.Points[0]).Select(p => p.Lift(area.WaterLevel))];
@@ -83,11 +92,20 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
                 break;
             case Tool.Road:
                 var half = Session.RoadStyle.GetWidth() / 2;
-                DrawOnGround(context, PreviewPen, Circle(cursor, half));
+                if (HeightNote(cursor).Length == 0) DrawOnGround(context, PreviewPen, Circle(cursor, half));
+                else
+                {
+                    DrawLine(context, PreviewPen, Circle(cursor, half));
+                    DrawLine(context, ThinPen, [Session.World.Ground.Drop(cursor), cursor]);
+                    if (view.RoadStart is null) DrawLabel(context, cursor, HeightNote(cursor).Trim());
+                }
                 if (view.RoadStart is not { } start || Vector3.Distance(start, cursor) < 0.01f) break;
-                DrawOnGround(context, PreviewPen, Side([start, cursor], half));
-                DrawOnGround(context, PreviewPen, Side([start, cursor], -half));
-                DrawLabel(context, cursor, $"{Vector3.Distance(start, cursor):0} m");
+                var road = Session.NewRoad;
+                var line = RoadCurve.Of(road, start, cursor).Sample();
+                foreach (var side in new[] { Side(line, half), Side(line, -half) })
+                    if (road.FollowsGround()) DrawOnGround(context, PreviewPen, side);
+                    else DrawLine(context, PreviewPen, side);
+                DrawLabel(context, cursor, $"{Vector2.Distance(start.Flat(), cursor.Flat()):0} m{HeightNote(cursor)}");
                 break;
             case Tool.Terrain:
                 DrawOnGround(context, SelectionPen, Circle(cursor, Session.BrushRadius));
@@ -101,6 +119,12 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
                         context.DrawRectangle(Light, SelectionPen, new Rect(corner.X - 4, corner.Y - 4, 8, 8));
                 break;
         }
+    }
+
+    private string HeightNote(Vector3 position)
+    {
+        var height = position.Y - Session.World.Ground.Height(position);
+        return Math.Abs(height) < 0.5f ? "" : height > 0 ? $"  {height:0.#} m up" : $"  {-height:0.#} m down";
     }
 
     private void DrawNote(DrawingContext context, Note note)

@@ -16,7 +16,7 @@ public sealed class WorldViewport : Panel
 {
     private const double DragThreshold = 4, HandleRadius = 9;
     private const float RotateStep = 15;
-    public const float MinBrushRadius = 5, MaxBrushRadius = 200;
+    public const float MinBrushRadius = 5, MaxBrushRadius = 200, MaxPointHeight = 200;
 
     private readonly GlScene _scene = new();
     private readonly ViewportOverlay _overlay;
@@ -201,13 +201,64 @@ public sealed class WorldViewport : Panel
     private void UpdateCursor()
     {
         var ground = GroundAt(_pointer);
-        Cursor3D = ground is null ? null : Session.Tool switch
+        var deck = Session.Tool is Tool.Place or Tool.Note or Tool.Road ? DeckAt(_pointer) : null;
+        Cursor3D = Session.Tool switch
         {
-            Tool.Road => RoadOperations.SnapPoint(Session.World, ground.Value, RoadSnapDistance) ?? SnapOnGround(ground.Value),
-            Tool.Note or Tool.Terrain => ground,
+            Tool.Road => RoadPoint(ground, deck),
+            Tool.Note => deck?.At ?? ground,
+            Tool.Place when deck is { } d => SnapOnDeck(d.At),
+            _ when ground is null => null,
+            Tool.Terrain => ground,
             _ => SnapOnGround(ground.Value)
         };
         CursorMoved?.Invoke(Cursor3D);
+    }
+
+    /// <summary>
+    /// Where the next road point goes. The ends and decks of visible bridges come first, because
+    /// the ground behind them is not what the user is pointing at.
+    /// </summary>
+    private Vector3? RoadPoint(Vector3? ground, (string Id, Vector3 At)? deck)
+    {
+        var world = Session.World;
+        var raisedNode = world.All<RoadNode>().Where(n => !world.Ground.Carries(n.Position) && IsNear(_pointer, n.Position))
+            .OrderBy(n => Vector3.Distance(n.Position, Camera.Eye)).FirstOrDefault();
+        if (raisedNode is not null) return raisedNode.Position;
+        if (deck is { } d) return world.CurveOf(world.Get<Road>(d.Id)).Closest(d.At).Point;
+        if (ground is null) return null;
+
+        var point = SnapOnGround(ground.Value);
+        if (Session.RoadStructure != RoadStructure.Ground && Session.PointHeight != 0)
+        {
+            point.Y = Session.RoadStructure == RoadStructure.Bridge
+                ? world.SurfaceHeight(point.Flat()) + Session.PointHeight : point.Y - Session.PointHeight;
+            return RoadOperations.SnapPoint(world, point, RoadSnapDistance) ?? point;
+        }
+        return RoadOperations.SnapPoint(world, ground.Value, RoadSnapDistance) ?? point;
+    }
+
+    /// <summary>The bridge deck under the cursor, unless the ground is in front of it.</summary>
+    private (string Id, Vector3 At)? DeckAt(Point screen)
+    {
+        var ray = Camera.RayAt(screen);
+        var limit = Session.World.Ground.Hit(ray) is { } ground ? Vector3.Distance(ray.Origin, ground) : float.MaxValue;
+        return RoadsHit(ray, RoadStructure.Bridge).Where(h => h.Distance < limit).Select(h => ((string, Vector3)?)(h.Id, h.At)).FirstOrDefault();
+    }
+
+    /// <summary>Bridges or tunnels hit by a ray, the closest first.</summary>
+    private IEnumerable<(string Id, Vector3 At, float Distance)> RoadsHit(Ray ray, RoadStructure structure) =>
+        from road in Session.World.All<Road>()
+        where road.Structure == structure
+        let hit = Session.World.CurveOf(road).Hit(ray, road.GetHalfDeck())
+        where hit is not null
+        let distance = Vector3.Distance(ray.Origin, hit.Value)
+        orderby distance
+        select (road.Id, hit.Value, distance);
+
+    private Vector3 SnapOnDeck(Vector3 position)
+    {
+        var snapped = Session.Snap(position);
+        return new WorldEdit(Session.World).DeckUnder(snapped) is { } height ? snapped with { Y = height } : position;
     }
 
     private Vector3? GroundAt(Point screen) => Session.World.Ground.Hit(Camera.RayAt(screen));
@@ -242,7 +293,7 @@ public sealed class WorldViewport : Panel
                 Session.Edit($"Place {type.DisplayName.ToLowerInvariant()}", e =>
                 {
                     e.Put(obj);
-                    if (Session.LevelGround && type.Category == ObjectCatalog.Buildings) e.LevelUnder([obj.Id]);
+                    if (Session.LevelGround && type.Category == ObjectCatalog.Buildings && e.Ground.Carries(position)) e.LevelUnder([obj.Id]);
                 });
                 break;
             case Tool.Road when clickCount > 1:
@@ -252,7 +303,7 @@ public sealed class WorldViewport : Panel
                 if (RoadStart is { } start && Vector3.Distance(start, position) > 1)
                     Session.Edit("Build road", e =>
                     {
-                        var roads = e.Connect(e.NodeAt(start, 0.5f), e.NodeAt(position, 0.5f), Session.RoadStyle);
+                        var roads = e.Connect(e.NodeAt(start, 0.5f, start.Y), e.NodeAt(position, 0.5f, position.Y), Session.NewRoad);
                         if (Session.LevelGround) e.LevelUnder(roads);
                     });
                 RoadStart = position;
@@ -323,6 +374,8 @@ public sealed class WorldViewport : Panel
             case Key.A: Session.SetTool(Tool.Area); break;
             case Key.T: Session.SetTool(Tool.Terrain); break;
             case Key.G: Session.LevelUnderSelection(); break;
+            case Key.PageUp: ChangeHeight(1); break;
+            case Key.PageDown: ChangeHeight(-1); break;
             case Key.OemOpenBrackets: ResizeBrush(1 / 1.2f); break;
             case Key.OemCloseBrackets: ResizeBrush(1.2f); break;
             case Key.N: Session.SetTool(Tool.Note); break;
@@ -336,6 +389,19 @@ public sealed class WorldViewport : Panel
             default: e.Handled = false; break;
         }
         Redraw();
+    }
+
+    private void ChangeHeight(float metres)
+    {
+        if (Session.Tool != Tool.Road)
+        {
+            Session.LiftSelection(metres);
+            return;
+        }
+        // Up is up: for a tunnel that means less deep.
+        var change = Session.RoadStructure == RoadStructure.Tunnel ? -metres : metres;
+        Session.PointHeight = Math.Clamp(Session.PointHeight + change, 0, MaxPointHeight);
+        Session.NotifyChanged();
     }
 
     private void ResizeBrush(float factor)
@@ -361,7 +427,14 @@ public sealed class WorldViewport : Panel
     // ---- Finding things ----
 
     /// <summary>Something small to grab on the selected road or area.</summary>
-    internal sealed record Handle(Vector3 Position, Vector3? Anchor, string Label, Action<WorldEdit, Vector3> MoveTo, bool Snaps = true);
+    /// <param name="Position">Where it is drawn.</param>
+    /// <param name="Anchor">What it is tied to, for curve handles.</param>
+    /// <param name="Label">Name of the edit.</param>
+    /// <param name="MoveTo">Makes the edit.</param>
+    /// <param name="Snaps">Whether it snaps to the grid.</param>
+    /// <param name="IsRaised">Moves level at its own height instead of over the ground.</param>
+    internal sealed record Handle(
+        Vector3 Position, Vector3? Anchor, string Label, Action<WorldEdit, Vector3> MoveTo, bool Snaps = true, bool IsRaised = false);
 
     internal IEnumerable<Handle> Handles()
     {
@@ -373,14 +446,20 @@ public sealed class WorldViewport : Panel
         if (world.TryGet<Road>(id, out var road))
         {
             var curve = world.CurveOf(road);
-            // Handles only steer sideways; along its length the road climbs evenly.
-            var climb = (curve.P3.Y - curve.P0.Y) / 3;
-            yield return new(ground.Drop(curve.P0), null, "Move junction", (e, p) => MoveNode(e, road.StartNode, p));
-            yield return new(ground.Drop(curve.P3), null, "Move junction", (e, p) => MoveNode(e, road.EndNode, p));
-            yield return new(ground.Drop(curve.P1), ground.Drop(curve.P0), "Bend road",
-                (e, p) => Bend(e, (p - curve.P0) with { Y = climb }, null), Snaps: false);
-            yield return new(ground.Drop(curve.P2), ground.Drop(curve.P3), "Bend road",
-                (e, p) => Bend(e, null, (p - curve.P3) with { Y = -climb }), Snaps: false);
+            var raised = !road.FollowsGround();
+            // Without the arch, which the road adds by itself.
+            Vector3 toStart = road.StartHandle ?? (curve.P3 - curve.P0) / 3, toEnd = road.EndHandle ?? (curve.P0 - curve.P3) / 3;
+            yield return new(Place(curve.P0), null, "Move junction", (e, p) => MoveNode(e, road.StartNode, p),
+                IsRaised: raised && !ground.Carries(curve.P0));
+            yield return new(Place(curve.P3), null, "Move junction", (e, p) => MoveNode(e, road.EndNode, p),
+                IsRaised: raised && !ground.Carries(curve.P3));
+            // Handles only steer sideways: they leave the height alone.
+            yield return new(Place(curve.P1), Place(curve.P0), "Bend road",
+                (e, p) => Bend(e, (p - curve.P0) with { Y = toStart.Y }, null), Snaps: false, IsRaised: raised);
+            yield return new(Place(curve.P2), Place(curve.P3), "Bend road",
+                (e, p) => Bend(e, null, (p - curve.P3) with { Y = toEnd.Y }), Snaps: false, IsRaised: raised);
+
+            Vector3 Place(Vector3 p) => raised ? p : ground.Drop(p);
 
             void MoveNode(WorldEdit edit, string node, Vector3 to) =>
                 edit.Move([node], (to - edit.Get<RoadNode>(node).Position) with { Y = 0 });
@@ -388,7 +467,7 @@ public sealed class WorldViewport : Panel
             // Bending one end pins the other handle where it is, or the road would swing around.
             void Bend(WorldEdit edit, Vector3? start, Vector3? end) => edit.Put(edit.Get<Road>(id) with
             {
-                StartHandle = start ?? curve.P1 - curve.P0, EndHandle = end ?? curve.P2 - curve.P3
+                StartHandle = start ?? toStart, EndHandle = end ?? toEnd
             });
         }
         else if (world.TryGet<Area>(id, out var area))
@@ -419,12 +498,15 @@ public sealed class WorldViewport : Panel
         var limit = ground is { } spot ? Vector3.Distance(ray.Origin, spot) + 5 : float.MaxValue;
         var hit = world.All<WorldObject>().Select(o => (o.Id, Distance: ray.HitObject(o)))
             .Where(x => x.Distance < limit).OrderBy(x => x.Distance).FirstOrDefault();
+        if (DeckAt(screen) is { } deck && (hit.Id is null || Vector3.Distance(ray.Origin, deck.At) < hit.Distance)) return deck;
         if (hit.Id is not null) return (hit.Id, ray.Origin + ray.Direction * hit.Distance!.Value);
 
         if (ground is not { } onGround) return null;
-        var road = world.All<Road>().Select(r => (Road: r, world.CurveOf(r).Closest(onGround).Distance))
+        var road = world.All<Road>().Where(r => r.FollowsGround()).Select(r => (Road: r, world.CurveOf(r).Closest(onGround).Distance))
             .Where(x => x.Distance <= Math.Max(x.Road.GetWidth() / 2, Camera.MetresPerPixel * 6)).OrderBy(x => x.Distance).FirstOrDefault();
         if (road.Road is not null) return (road.Road.Id, onGround);
+        // Tunnels are drawn as outlines, so they can be clicked through the ground.
+        foreach (var tunnel in RoadsHit(ray, RoadStructure.Tunnel)) return (tunnel.Id, tunnel.At);
         var area = world.All<Area>().Where(a => Polygon.Contains(a.Points, onGround.Flat())).MaxBy(a => a.Layer);
         return area is null ? null : (area.Id, onGround);
     }
@@ -533,7 +615,8 @@ public sealed class WorldViewport : Panel
 
         public void Move(Point previous, Point current)
         {
-            if (view.GroundAt(current) is not { } ground) return;
+            var target = handle.IsRaised ? view.Camera.RayAt(current).HitGround(handle.Position.Y) : view.GroundAt(current);
+            if (target is not { } ground) return;
             view.Session.Edit(handle.Label, e => handle.MoveTo(e, handle.Snaps ? view.Session.Snap(ground) : ground), _mergeKey);
         }
     }

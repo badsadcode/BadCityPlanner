@@ -17,7 +17,7 @@ public sealed record LoadResult(World World, IReadOnlyList<string> Warnings);
 /// <summary>Reads and writes a world folder. The layout is described in docs/world-format.md.</summary>
 public static partial class WorldStore
 {
-    public const int FormatVersion = 2;
+    public const int FormatVersion = 3;
     private const int OldestFormatVersion = 1;
     public const string WorldFileName = "world.json";
     private const string NotesFileName = "notes.json";

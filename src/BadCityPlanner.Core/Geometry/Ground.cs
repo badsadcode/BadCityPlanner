@@ -10,7 +10,7 @@ namespace BadCityPlanner.Core.Geometry;
 public sealed class Ground
 {
     private const int Cell = TerrainTile.CellSize, Points = TerrainTile.Points;
-    private const float LongestRay = 12000;
+    private const float LongestRay = 12000, CarryTolerance = 0.5f;
 
     private readonly Dictionary<(int X, int Z), TerrainTile> _tiles;
     // Neighbouring lookups nearly always want the same tile.
@@ -51,6 +51,9 @@ public sealed class Ground
         var south = this[x, z + 1];
         return corner + v * (south - corner) + u * (opposite - south);
     }
+
+    /// <summary>Whether something at this position is on the ground, rather than above or below it.</summary>
+    public bool Carries(Vector3 position) => Math.Abs(position.Y - Height(position)) <= CarryTolerance;
 
     public float Height(Vector3 position) => Height(position.Flat());
     public Vector3 Drop(Vector3 position) => position with { Y = Height(position) };

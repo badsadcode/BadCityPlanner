@@ -30,7 +30,13 @@ public enum FlatPass
     /// <summary>Lies on the ground; later paint covers earlier paint.</summary>
     Paint,
     /// <summary>Like paint, but also hides everything below its surface.</summary>
-    Water
+    Water,
+    /// <summary>Not drawn: opens the ground here, so that a tunnel entrance can be looked into.</summary>
+    Hole,
+    /// <summary>Solid parts of bridges and tunnels.</summary>
+    Structure,
+    /// <summary>Lies on the solid parts, like paint on the ground.</summary>
+    DeckPaint
 }
 
 /// <summary>
@@ -57,7 +63,7 @@ public sealed class SceneGeometry
 public sealed class SceneBuilder
 {
     private const float BaseExtent = 40000;
-    private static readonly Vector3 SidewalkColor = new(0.66f, 0.65f, 0.66f), AsphaltColor = new(0.21f, 0.21f, 0.25f),
+    internal static readonly Vector3 SidewalkColor = new(0.66f, 0.65f, 0.66f), AsphaltColor = new(0.21f, 0.21f, 0.25f),
         DirtColor = new(0.55f, 0.43f, 0.31f), WhiteLine = new(0.85f, 0.85f, 0.85f), YellowLine = new(0.93f, 0.72f, 0.25f);
     private static readonly Vector3 SunDirection = Vector3.Normalize(new(0.45f, 0.75f, 0.35f));
 
@@ -130,7 +136,7 @@ public sealed class SceneBuilder
         new(_ground.Drop(p), new(color * Shade(_ground.Normal(p)), style));
 
     /// <summary>Brightness of a slope, where level ground is exactly 1.</summary>
-    private static float Shade(Vector3 normal) => 0.45f + 0.55f * Math.Max(0, Vector3.Dot(normal, SunDirection)) / SunDirection.Y;
+    internal static float Shade(Vector3 normal) => 0.45f + 0.55f * Math.Max(0, Vector3.Dot(normal, SunDirection)) / SunDirection.Y;
 
     // ---- Ground ----
 
@@ -142,16 +148,16 @@ public sealed class SceneBuilder
         Append(FlatPass.Backdrop, Level(new(-e), new(e), 0, color, FlatStyle.Ground));
 
         var shaped = _ground.ShapedTiles();
-        if (shaped.Count == 0) Append(FlatPass.Terrain, Level(new(-e), new(e), 0, color, FlatStyle.Ground));
+        if (shaped.Count == 0) Append(FlatPass.Terrain, Plane(new(-e), new(e), 0, color, FlatStyle.Ground));
         else
         {
             int west = shaped.Min(t => t.X), east = shaped.Max(t => t.X) + 1, north = shaped.Min(t => t.Z), south = shaped.Max(t => t.Z) + 1;
             Append(FlatPass.Terrain,
             [
-                .. Level(new(-e, -e), new(e, north * size), 0, color, FlatStyle.Ground),
-                .. Level(new(-e, south * size), new(e, e), 0, color, FlatStyle.Ground),
-                .. Level(new(-e, north * size), new(west * size, south * size), 0, color, FlatStyle.Ground),
-                .. Level(new(east * size, north * size), new(e, south * size), 0, color, FlatStyle.Ground)
+                .. Plane(new(-e, -e), new(e, north * size), 0, color, FlatStyle.Ground),
+                .. Plane(new(-e, south * size), new(e, e), 0, color, FlatStyle.Ground),
+                .. Plane(new(-e, north * size), new(west * size, south * size), 0, color, FlatStyle.Ground),
+                .. Plane(new(east * size, north * size), new(e, south * size), 0, color, FlatStyle.Ground)
             ]);
             for (var z = north; z < south; z++)
                 for (var x = west; x < east; x++)
@@ -162,7 +168,7 @@ public sealed class SceneBuilder
                 }
         }
         if (baseSurface == GroundSurface.Water)
-            Append(FlatPass.Water, Level(new(-e), new(e), 0, ColorOf(GroundSurface.Water), FlatStyle.Water));
+            Append(FlatPass.Water, Plane(new(-e), new(e), 0, ColorOf(GroundSurface.Water), FlatStyle.Water));
     }
 
     private IEnumerable<FlatVertex> TerrainCells(Vector2 min, Vector3 color)
@@ -177,6 +183,23 @@ public sealed class SceneBuilder
                 var i = z * side + x;
                 foreach (var corner in new[] { i, i + 1, i + side + 1, i, i + side + 1, i + side }) yield return corners[corner];
             }
+    }
+
+    /// <summary>
+    /// A level of any size. It is cut into cells, because the depth of a triangle that is many kilometres
+    /// long is too imprecise to compare with the things that lie on it.
+    /// </summary>
+    private static FlatVertex[] Plane(Vector2 min, Vector2 max, float height, Vector3 color, float style)
+    {
+        float[] x = Cuts(min.X, max.X), z = Cuts(min.Y, max.Y);
+        return [.. from i in Enumerable.Range(1, x.Length - 1) from k in Enumerable.Range(1, z.Length - 1)
+                   from vertex in Level(new(x[i - 1], z[k - 1]), new(x[i], z[k]), height, color, style) select vertex];
+
+        // Fine where worlds are, coarse towards the horizon.
+        static float[] Cuts(float from, float to) =>
+        [
+            from, .. Enumerable.Range(-8, 17).Select(i => i * 512f).Concat([-16384, 16384]).Where(c => c > from && c < to).Order(), to
+        ];
     }
 
     private static FlatVertex[] Level(Vector2 min, Vector2 max, float height, Vector3 color, float style)
@@ -222,7 +245,10 @@ public sealed class SceneBuilder
 
     private void AddRoads(World world)
     {
-        var roads = world.All<Road>().Select(r => (Road: r, Curve: world.CurveOf(r))).ToList();
+        var allRoads = world.All<Road>().Select(r => (Road: r, Curve: world.CurveOf(r))).ToList();
+        var roads = allRoads.Where(r => r.Road.FollowsGround()).ToList();
+        var allEnds = allRoads.SelectMany(r => new[] { (Node: r.Road.StartNode, r.Road), (Node: r.Road.EndNode, r.Road) })
+            .ToLookup(x => x.Node, x => x.Road);
         var ends = roads.SelectMany(r => new[] { (Node: r.Road.StartNode, r.Road), (Node: r.Road.EndNode, r.Road) })
             .ToLookup(x => x.Node, x => x.Road);
 
@@ -249,31 +275,36 @@ public sealed class SceneBuilder
             if (road.Surface == RoadSurface.Asphalt)
                 AddLaneLines(road, curve, JunctionRadius(road.StartNode), JunctionRadius(road.EndNode));
 
+        new StructureBuilder(_ground, AddPiece).Add(world, allRoads);
+
         float JunctionRadius(string node) =>
-            ends[node].Count() < 3 ? 0 : ends[node].Max(r => r.GetWidth() / 2 + r.SidewalkWidth) + 1;
+            allEnds[node].Count() < 3 ? 0 : allEnds[node].Max(r => r.GetWidth() / 2 + r.SidewalkWidth) + 1;
     }
 
     private void AddLaneLines(Road road, RoadCurve curve, float trimStart, float trimEnd)
     {
         var (min, max) = Bounds(curve, road.GetWidth() / 2);
         foreach (var centre in new[] { false, true })
-            AddPaint(("lines", centre, curve, road, trimStart, trimEnd), min, max, centre ? YellowLine : WhiteLine, FlatStyle.Paint, () =>
-            {
-                var line = FlatLine(curve);
-                var triangles = new List<Vector2>();
-                for (var i = 1; i < road.Lanes; i++)
-                {
-                    if (centre != (!road.OneWay && i * 2 == road.Lanes)) continue;
-                    var offset = (i - road.Lanes / 2f) * road.LaneWidth;
-                    var dash = centre && road.Lanes > 2 ? float.MaxValue : 3f;
-                    Dashes(line, offset, dash, 5, trimStart, trimEnd, triangles);
-                }
-                return triangles;
-            });
+            AddPaint(("lines", centre, curve, road, trimStart, trimEnd), min, max, centre ? YellowLine : WhiteLine, FlatStyle.Paint,
+                () => LaneLines(road, FlatLine(curve), centre, trimStart, trimEnd));
+    }
+
+    /// <summary>The line between directions (centre) or the ones between lanes of the same direction.</summary>
+    internal static List<Vector2> LaneLines(Road road, Vector2[] line, bool centre, float trimStart, float trimEnd)
+    {
+        var triangles = new List<Vector2>();
+        for (var i = 1; i < road.Lanes; i++)
+        {
+            if (centre != (!road.OneWay && i * 2 == road.Lanes)) continue;
+            var offset = (i - road.Lanes / 2f) * road.LaneWidth;
+            var dash = centre && road.Lanes > 2 ? float.MaxValue : 3f;
+            Dashes(line, offset, dash, 5, trimStart, trimEnd, triangles);
+        }
+        return triangles;
     }
 
     /// <summary>A curve never leaves the box around its four control points.</summary>
-    private static (Vector2 Min, Vector2 Max) Bounds(RoadCurve curve, float margin)
+    internal static (Vector2 Min, Vector2 Max) Bounds(RoadCurve curve, float margin)
     {
         Vector2[] points = [curve.P0.Flat(), curve.P1.Flat(), curve.P2.Flat(), curve.P3.Flat()];
         return (points.Aggregate(Vector2.Min) - new Vector2(margin), points.Aggregate(Vector2.Max) + new Vector2(margin));
@@ -316,7 +347,7 @@ public sealed class SceneBuilder
         });
     }
 
-    private static void Ribbon(Vector2[] line, float offset, float halfWidth, List<Vector2> output)
+    internal static void Ribbon(Vector2[] line, float offset, float halfWidth, List<Vector2> output)
     {
         Vector2 previousLeft = default, previousRight = default;
         for (var i = 0; i < line.Length; i++)
@@ -332,13 +363,16 @@ public sealed class SceneBuilder
 
     private void AddDisc(Vector2 center, float radius, Vector3 color)
     {
+        AddPaint(("disc", center, radius, color), center - new Vector2(radius), center + new Vector2(radius), color, FlatStyle.Paint,
+            () => Disc(center, radius));
+    }
+
+    internal static List<Vector2> Disc(Vector2 center, float radius)
+    {
         const int steps = 32;
-        AddPaint(("disc", center, radius, color), center - new Vector2(radius), center + new Vector2(radius), color, FlatStyle.Paint, () =>
-        {
-            var triangles = new List<Vector2>();
-            for (var i = 0; i < steps; i++) triangles.AddRange([center, OnCircle(i), OnCircle(i + 1)]);
-            return triangles;
-        });
+        var triangles = new List<Vector2>();
+        for (var i = 0; i < steps; i++) triangles.AddRange([center, OnCircle(i), OnCircle(i + 1)]);
+        return triangles;
 
         Vector2 OnCircle(int i)
         {

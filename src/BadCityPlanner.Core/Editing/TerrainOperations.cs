@@ -36,7 +36,7 @@ public static class TerrainOperations
 
     /// <summary>
     /// Fits the ground to things instead of the other way round: flat under objects, and an even
-    /// climb from end to end under roads. Those things keep their height; their surroundings adapt.
+    /// climb from end to end under roads (not bridges and tunnels). Those things keep their height; their surroundings adapt.
     /// </summary>
     public static void LevelUnder(this WorldEdit edit, IEnumerable<string> ids)
     {
@@ -44,6 +44,7 @@ public static class TerrainOperations
         var shapes = new List<(Vector2 Min, Vector2 Max, Func<Vector2, (float Distance, float Height)> At)>();
         foreach (var id in fixedIds.ToList())
         {
+            if (!edit.CanLevelUnder(id)) continue;
             if (edit.TryGet<WorldObject>(id, out var obj)) shapes.Add(Footprint(obj));
             if (!edit.TryGet<Road>(id, out var road)) continue;
             shapes.Add(Roadbed(edit, road));
@@ -72,6 +73,21 @@ public static class TerrainOperations
 
     /// <summary>The highest level at which water stays inside an outline: that of its lowest point.</summary>
     public static float LevelForWater(this World world, IEnumerable<Vector2> outline) => outline.Min(world.Ground.Height);
+
+    /// <summary>Whether an entity stands on the ground at all. Bridges, tunnels and the things in or on them do not.</summary>
+    public static bool CanLevelUnder(this WorldEdit edit, string id) =>
+        edit.TryGet<WorldObject>(id, out var obj) ? edit.DeckUnder(obj.Position) is null || edit.Ground.Carries(obj.Position)
+        : edit.TryGet<Road>(id, out var road) && road.FollowsGround();
+
+    /// <summary>Height of the water surface at a place, or of the ground where that is higher.</summary>
+    public static float SurfaceHeight(this World world, Vector2 position)
+    {
+        var height = world.Ground.Height(position);
+        if (world.Info.BaseSurface == GroundSurface.Water) height = Math.Max(height, 0);
+        foreach (var area in world.All<Area>())
+            if (area.Surface == GroundSurface.Water && area.WaterLevel > height && Polygon.Contains(area.Points, position)) height = area.WaterLevel;
+        return height;
+    }
 
     private static (Vector2, Vector2, Func<Vector2, (float, float)>) Footprint(WorldObject obj)
     {
@@ -141,13 +157,13 @@ public static class TerrainOperations
         foreach (var obj in edit.All<WorldObject>())
         {
             var shift = fixedIds.Contains(obj.Id) ? 0 : Shift(obj.Position);
-            if (shift == 0) continue;
+            if (shift == 0 || edit.DeckUnder(obj.Position) is not null) continue;
             objectShifts[obj.Id] = shift;
             edit.Put(obj with { Position = obj.Position + new Vector3(0, shift, 0) });
         }
         foreach (var node in edit.All<RoadNode>())
         {
-            var shift = fixedIds.Contains(node.Id) ? 0 : Shift(node.Position);
+            var shift = fixedIds.Contains(node.Id) || !before.Carries(node.Position) ? 0 : Shift(node.Position);
             if (shift != 0) edit.Put(node with { Position = node.Position + new Vector3(0, shift, 0) });
         }
         foreach (var note in edit.All<Note>())

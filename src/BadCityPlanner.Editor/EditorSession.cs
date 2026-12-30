@@ -30,6 +30,23 @@ public sealed class EditorSession
     public ObjectType PlaceType { get; set; } = ObjectCatalog.Types[0];
     public Road RoadStyle { get; set; } = RoadPreset.All[0].Style;
     public GroundSurface AreaSurface { get; set; } = GroundSurface.Water;
+    public RoadStructure RoadStructure { get; set; }
+    /// <summary>Extra height in the middle of new bridges.</summary>
+    public float BridgeArch { get; set; } = 6;
+    /// <summary>How far new tunnels dip in the middle.</summary>
+    public float TunnelDip { get; set; }
+    /// <summary>
+    /// How high the next point of a bridge is above the ground or water, or how deep that of a tunnel is below the ground.
+    /// </summary>
+    public float PointHeight { get; set; }
+    /// <summary>The chosen kind of road, built the chosen way.</summary>
+    public Road NewRoad => RoadStructure switch
+    {
+        RoadStructure.Bridge => RoadStyle with { Structure = RoadStructure.Bridge, Arch = BridgeArch },
+        RoadStructure.Tunnel => RoadStyle with { Structure = RoadStructure.Tunnel, Arch = -TunnelDip },
+        _ => RoadStyle
+    };
+
     /// <summary>Whether new buildings and roads get level ground.</summary>
     public bool LevelGround { get; set; } = true;
     public TerrainMode TerrainMode { get; set; }
@@ -118,6 +135,8 @@ public sealed class EditorSession
     }
 
     public void RotateSelection(float degrees) => Edit("Rotate", e => e.Rotate(_selection, degrees));
+
+    public void LiftSelection(float metres) => Edit("Lift", e => e.Lift(_selection, metres), "lift");
 
     public void LevelUnderSelection() => Edit("Level ground", e => e.LevelUnder(_selection));
 

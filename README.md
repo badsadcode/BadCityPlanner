@@ -30,6 +30,7 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Q / E | Rotate by 15° |
 | F | Focus the selection |
 | G | Level the ground under the selected objects and roads |
+| PageUp / PageDown | Raise or lower the selection; with the road tool, the next point of a bridge or tunnel |
 | Shift with the terrain brush | Swap raise and lower |
 | [ and ] | Change the brush size |
 | Del, Ctrl+D | Delete, duplicate |
@@ -38,6 +39,17 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Ctrl+S, F5 | Save, read the files again |
 
 Select a road to bend it with its round handles. Roads that cross get a junction.
+
+## Bridges and tunnels
+
+With the road tool, pick **Bridge** or **Tunnel** under *Build as* and click point after point as usual.
+
+- PageUp and PageDown set the height of the next point: above ground or water for bridges, below ground for tunnels.
+  The dashed line shows where it goes. *Arch* and *Dip* bend the middle.
+- Roads join when they are less than 3 m apart in height. Otherwise one passes over the other.
+- To build an existing road as something else, select it and change *Built as*. Its heights are there too.
+- A tunnel opens the hillside where there is too little ground above it. Its dashed outline is always visible.
+- Buildings, lights and notes can stand on a bridge. Shaping the ground below leaves them alone.
 
 ## Terrain
 

@@ -38,9 +38,8 @@ public sealed partial class InspectorViewModel : ObservableObject
     {
         var entity = Selected;
         var kinds = entity?.Properties.Select(p => $"{p.Key}:{p.Value.GetType().Name}") ?? [];
-        // Water has a field that other surfaces do not have.
-        var surface = (entity as Area)?.Surface;
-        var shape = $"{surface}|{_session.World.GetHashCode()}|{entity?.Id}|{_session.Selection.Count}|{string.Join('|', kinds)}";
+        // Water, bridges and tunnels have fields that others do not have.
+        var shape = $"{(entity as Area)?.Surface}|{(entity as Road)?.Structure}|{_session.World.GetHashCode()}|{entity?.Id}|{_session.Selection.Count}|{string.Join('|', kinds)}";
         if (shape == _shape)
         {
             foreach (var field in Fields.Concat(CustomFields)) field.Refresh();
@@ -54,7 +53,7 @@ public sealed partial class InspectorViewModel : ObservableObject
             else if (_session.Selection.Count == 0) BuildWorld();
         }
         HasProperties = entity is not null;
-        CanLevelGround = _session.Selection.Any(id => _session.World.TryGet<WorldObject>(id, out _) || _session.World.TryGet<Road>(id, out _));
+        CanLevelGround = _session.Selection.Any(new WorldEdit(_session.World).CanLevelUnder);
         (Title, Subtitle) = entity is not null ? (TypeName(entity), entity.Id)
             : _session.Selection.Count > 1 ? ($"{_session.Selection.Count} selected", "Move, rotate, duplicate or delete them together")
             : ("World", "Nothing selected");
@@ -92,7 +91,15 @@ public sealed partial class InspectorViewModel : ObservableObject
                 Fields.Add(new ColorField("Colour", () => Get<WorldObject>(id)?.Color ?? "",
                     v => Set<WorldObject>(id, "colour", o => o with { Color = v })));
                 break;
-            case Road:
+            case Road road:
+                Fields.Add(ChoiceField.Of("Built as", () => Get<Road>(id)?.Structure ?? default,
+                    v => _session.Edit($"Turn road into {v.ToString().ToLowerInvariant()}", e => e.SetStructure(id, v))));
+                if (!road.FollowsGround())
+                {
+                    Fields.Add(Number<Road>(id, "Arch", r => r.Arch, (r, v) => r with { Arch = v }, -200, 200));
+                    Fields.Add(NodeHeight(road.StartNode, "Start height"));
+                    Fields.Add(NodeHeight(road.EndNode, "End height"));
+                }
                 Fields.Add(Number<Road>(id, "Lanes", r => r.Lanes, (r, v) => r with { Lanes = (int)v }, 1, 12));
                 Fields.Add(Number<Road>(id, "Lane width", r => r.LaneWidth, (r, v) => r with { LaneWidth = v }, 1, 20, 0.25m));
                 Fields.Add(Number<Road>(id, "Pavement", r => r.SidewalkWidth, (r, v) => r with { SidewalkWidth = v }, 0, 20, 0.5m));
@@ -111,6 +118,9 @@ public sealed partial class InspectorViewModel : ObservableObject
         }
         foreach (var (name, value) in entity.Properties) CustomFields.Add(BuildProperty(id, name, value));
     }
+
+    private NumberField NodeHeight(string node, string label) =>
+        Number<RoadNode>(node, label, n => n.Position.Y, (n, v) => n with { Position = n.Position with { Y = v } }, -1000, 1000);
 
     private void BuildNote(string id)
     {
