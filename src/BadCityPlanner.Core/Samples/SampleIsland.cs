@@ -67,6 +67,8 @@ public static class SampleIsland
             var angle = i / 46f * MathF.Tau;
             var palm = ObjectCatalog.Find("nature.palm")!.Create(
                 edit.Ground.Drop(new Vector2(-4 + 226 * MathF.Cos(angle), -2 + 158 * MathF.Sin(angle))), random.Next(360));
+            // Not through the bridge.
+            if (Math.Abs(palm.Position.Z + 20) < 12 && palm.Position.X > 0) continue;
             edit.Put(palm with { Size = palm.Size * (0.8f + random.NextSingle() * 0.4f) });
         }
         for (var i = 0; i < 26; i++)

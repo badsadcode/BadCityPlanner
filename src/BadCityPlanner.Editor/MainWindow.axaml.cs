@@ -56,6 +56,16 @@ public sealed partial class MainWindow : Window, IDialogs
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
+    public async Task<string?> PickExportFile(string suggestedName)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export as glTF", SuggestedFileName = suggestedName, DefaultExtension = "glb",
+            FileTypeChoices = [new FilePickerFileType("Binary glTF") { Patterns = ["*.glb"] }]
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<int> Ask(string title, string message, params string[] buttons)
     {
         var dialog = new Window

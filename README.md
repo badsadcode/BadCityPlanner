@@ -37,6 +37,7 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Enter, right click, Esc | Finish or cancel a drawing |
 | Ctrl+Z / Ctrl+Y | Undo, redo |
 | Ctrl+S, F5 | Save, read the files again |
+| Ctrl+E | Export as glTF |
 
 Select a road to bend it with its round handles. Roads that cross get a junction.
 
@@ -66,10 +67,15 @@ Pin a note to an object or a spot, save, and let someone else work on the files.
 [docs/world-format.md](docs/world-format.md#answering-notes). Press F5 to see the answers. If the files changed
 while you were editing, the editor asks before it overwrites them.
 
+## Into a game engine
+
+**Export** writes one `.glb` file with the ground, roads, buildings and notes, custom properties included. What is in it,
+and how to export from a script: [docs/gltf-export.md](docs/gltf-export.md).
+
 ## Code
 
 - `src/BadCityPlanner.Core`: world model, edits with undo, road network, file format. No UI; games and exporters can use it.
-- `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `ViewModels` run the panels.
+- `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `Export` writes glTF; `ViewModels` run the panels.
 - `tests/BadCityPlanner.Tests`
 
 Rules that keep it simple: entities are immutable, and every change goes through `EditHistory`, so everything can be undone.

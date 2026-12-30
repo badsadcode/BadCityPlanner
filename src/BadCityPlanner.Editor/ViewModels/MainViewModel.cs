@@ -4,6 +4,7 @@ using Avalonia.Media;
 using BadCityPlanner.Core.Model;
 using BadCityPlanner.Core.Samples;
 using BadCityPlanner.Core.Storage;
+using BadCityPlanner.Editor.Export;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -31,6 +32,7 @@ public sealed record NoteItem(Note Note, string About)
 public interface IDialogs
 {
     Task<string?> PickFolder(string title);
+    Task<string?> PickExportFile(string suggestedName);
     /// <summary>
     /// Returns the index of the pressed button, or -1 when the dialog was closed.
     /// Enter presses the first button, so put the safe choice there.
@@ -252,6 +254,27 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private Task Save() => SaveTo(Session.Folder);
     [RelayCommand] private Task SaveAs() => SaveTo(null);
 
+    /// <summary>The name of the world without anything that a file cannot be called.</summary>
+    private string FileName =>
+        string.Concat(Session.World.Info.Name.Split(Path.GetInvalidFileNameChars())).Trim(' ', '.') is { Length: > 0 } name ? name : "World";
+
+    [RelayCommand]
+    private async Task Export()
+    {
+        if (await _dialogs.PickExportFile(FileName) is not { } path) return;
+        // Entities never change, so a copy of the list is enough to go on editing meanwhile.
+        var snapshot = new World(Session.World.Info, Session.World.Entities);
+        try
+        {
+            await Task.Run(() => WorldExporter.Export(snapshot, path));
+            await _dialogs.Ask("Exported", $"{Path.GetFileName(path)} is ready ({new FileInfo(path).Length / 1e6:0.0} MB).", "OK");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await _dialogs.Ask("Could not export the world", e.Message, "OK");
+        }
+    }
+
     public async Task Load(string folder)
     {
         try
@@ -297,8 +320,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (await _dialogs.PickFolder("Choose where to save the world") is not { } folder) return null;
         if (!WorldStore.IsWorldFolder(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
         {
-            var name = string.Concat(Session.World.Info.Name.Split(Path.GetInvalidFileNameChars())).Trim(' ', '.');
-            folder = Path.Combine(folder, name.Length > 0 ? name : "World");
+            folder = Path.Combine(folder, FileName);
         }
         if (!WorldStore.IsWorldFolder(folder)) return folder;
         return await _dialogs.Ask("Replace this world?", $"There already is a world in\n{folder}", "Cancel", "Replace it") == 1 ? folder : null;

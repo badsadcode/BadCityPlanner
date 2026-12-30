@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using BadCityPlanner.Core.Model;
@@ -42,6 +43,9 @@ public static partial class WorldStore
             new Vector2Converter(), new Vector3Converter(), new HeightRowConverter(), new PropertyBagConverter()
         }
     };
+
+    /// <summary>An entity exactly as it looks in the files, e.g. for exporters.</summary>
+    public static JsonObject ToJson(Entity entity) => JsonSerializer.SerializeToNode(entity, entity.GetType(), Json)!.AsObject();
 
     private sealed record WorldFile
     {

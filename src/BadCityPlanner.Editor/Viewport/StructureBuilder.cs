@@ -4,41 +4,53 @@ using BadCityPlanner.Core.Model;
 
 namespace BadCityPlanner.Editor.Viewport;
 
-/// <summary>Adds a cached piece, see <see cref="SceneBuilder"/>.</summary>
-internal delegate void AddPiece(object key, FlatPass pass, List<TerrainTile> tiles, Func<IEnumerable<FlatVertex>> build);
+/// <summary>A corner of a bridge or tunnel triangle, not shaded yet.</summary>
+internal readonly record struct SurfaceVertex(Vector3 Position, Vector3 Normal, Vector3 Color);
+
+/// <summary>Receives a piece of a road. Everything apart from the owner is explained at <see cref="SceneBuilder"/>.</summary>
+internal delegate void AddStructurePiece(Road owner, object key, FlatPass pass, List<TerrainTile> tiles, Func<IEnumerable<SurfaceVertex>> build);
 
 /// <summary>Builds bridges and tunnels: everything about roads that do not lie on the ground.</summary>
-internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
+internal sealed class StructureBuilder(Ground ground, AddStructurePiece addPiece)
 {
     private const float DeckThickness = 1, RailingHeight = 1, RailingThickness = 0.25f;
     private const float PillarSpacing = 28, PillarMinimumHeight = 3;
     private const float TunnelHeight = 5.5f, TunnelRoof = 0.8f, TunnelStep = 2;
-    private static readonly Vector3 Concrete = new(0.70f, 0.69f, 0.70f), Portal = new(0.60f, 0.57f, 0.56f),
-        TunnelWall = new(0.44f, 0.42f, 0.44f), TunnelCeiling = new(0.24f, 0.23f, 0.26f);
+    // The ceiling faces down, where shading makes it a lot darker.
+    internal static readonly Vector3 Concrete = new(0.70f, 0.69f, 0.70f), Portal = new(0.60f, 0.57f, 0.56f),
+        TunnelWall = new(0.44f, 0.42f, 0.44f), TunnelCeiling = new(0.53f, 0.51f, 0.58f);
 
     public void Add(World world, List<(Road Road, RoadCurve Curve)> all)
     {
-        var ends = all.SelectMany(r => new[] { (Node: r.Road.StartNode, r.Road), (Node: r.Road.EndNode, r.Road) }).ToLookup(x => x.Node, x => x.Road);
+        var ends = RoadPaint.EndsOf(all);
         var raised = all.Where(r => !r.Road.FollowsGround()).ToList();
         if (raised.Count == 0) return;
         // Where two or more meet, their ends need something round between them.
         var joints = raised.SelectMany(r => new[] { r.Road.StartNode, r.Road.EndNode }).GroupBy(n => n).Where(g => g.Count() > 1)
             .Select(g => (At: world.Get<RoadNode>(g.Key).Position, Roads: ends[g.Key].Where(r => !r.FollowsGround()).ToList())).ToList();
 
+        var leaving = all.SelectMany(r => new[]
+        {
+            (Node: r.Road.StartNode, r.Road, Way: WayOut(r.Curve, 0)), (Node: r.Road.EndNode, r.Road, Way: WayOut(r.Curve, 1))
+        }).ToLookup(x => x.Node);
+
         // Openings before solids and solids before paint: each pass relies on the one before.
         foreach (var (road, curve) in raised)
             if (road.Structure == RoadStructure.Tunnel)
-                addPiece(("hole", curve, road.GetHalfDeck()), FlatPass.Hole, TilesUnder(curve, road), () => TunnelOpenings(curve, road.GetHalfDeck()));
+                addPiece(road, ("hole", curve, road.GetHalfDeck()), FlatPass.Hole, TilesUnder(curve, road), () => TunnelOpenings(curve, road.GetHalfDeck()));
 
         foreach (var (road, curve) in raised)
         {
             float trimStart = Trim(road.StartNode), trimEnd = Trim(road.EndNode);
             if (road.Structure == RoadStructure.Tunnel)
-                addPiece(("tunnel", curve, road.GetHalfDeck(), trimStart, trimEnd), FlatPass.Structure, TilesUnder(curve, road),
-                    () => Tunnel(curve, road.GetHalfDeck(), trimStart, trimEnd));
+            {
+                var openings = (Start: OpenSides(road, curve, 0, trimStart), End: OpenSides(road, curve, 1, trimEnd));
+                addPiece(road, ("tunnel", curve, road.GetHalfDeck(), openings), FlatPass.Structure, TilesUnder(curve, road),
+                    () => Tunnel(curve, road.GetHalfDeck(), openings.Start, openings.End));
+            }
             else
             {
-                addPiece(("deck", curve, road.GetHalfDeck(), trimStart, trimEnd), FlatPass.Structure, [], () => Deck(curve, road.GetHalfDeck(), trimStart, trimEnd));
+                addPiece(road, ("deck", curve, road.GetHalfDeck(), trimStart, trimEnd), FlatPass.Structure, [], () => Deck(curve, road.GetHalfDeck(), trimStart, trimEnd));
                 AddPillars(road, curve, all);
             }
         }
@@ -46,26 +58,35 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
         {
             var radius = roads.Max(r => r.GetHalfDeck());
             if (roads.Any(r => r.Structure == RoadStructure.Bridge))
-                addPiece(("joint", at, radius), FlatPass.Structure, [], () => JointSlab(at, radius));
+                addPiece(roads[0], ("joint", at, radius), FlatPass.Structure, [], () => JointSlab(at, radius));
         }
 
         // The same order as on the ground: pavements, asphalt, lines.
-        foreach (var (road, curve) in raised) AddRibbon(road, curve, road.GetHalfDeck(), SceneBuilder.SidewalkColor);
-        foreach (var (at, roads) in joints) AddDisc(at, roads.Max(r => r.GetHalfDeck()), SceneBuilder.SidewalkColor);
-        AddMouths(all, raised);
+        foreach (var (road, curve) in raised) AddRibbon(road, curve, road.GetHalfDeck(), RoadPaint.SidewalkColor);
+        foreach (var (at, roads) in joints) AddDisc(roads[0], at, roads.Max(r => r.GetHalfDeck()), RoadPaint.SidewalkColor);
+        AddMouths(leaving, raised);
         foreach (var (road, curve) in raised) AddRibbon(road, curve, road.GetWidth() / 2, ColorOf(road));
-        foreach (var (at, roads) in joints) AddDisc(at, roads.Max(r => r.GetWidth() / 2), ColorOf(roads[0]));
+        foreach (var (at, roads) in joints) AddDisc(roads[0], at, roads.Max(r => r.GetWidth() / 2), ColorOf(roads[0]));
         foreach (var (road, curve) in raised)
         {
             if (road.Surface != RoadSurface.Asphalt) continue;
             float trimStart = Trim(road.StartNode), trimEnd = Trim(road.EndNode);
             foreach (var centre in new[] { false, true })
-                addPiece(("deck lines", centre, curve, road, trimStart, trimEnd), FlatPass.DeckPaint, [], () =>
+                addPiece(road, ("deck lines", centre, curve, road, trimStart, trimEnd), FlatPass.DeckPaint, [], () =>
                 {
                     var line = LineOf(road, curve);
-                    return Lifted(line, SceneBuilder.LaneLines(road, Flat(line), centre, trimStart, trimEnd),
-                        centre ? SceneBuilder.YellowLine : SceneBuilder.WhiteLine);
+                    return Lifted(line, RoadPaint.LaneLines(road, Flat(line), centre, trimStart, trimEnd),
+                        centre ? RoadPaint.YellowLine : RoadPaint.WhiteLine);
                 });
+        }
+
+        // How long the left and the right wall stay away from a junction: only where a road leaves on that side.
+        (float Left, float Right) OpenSides(Road road, RoadCurve curve, float t, float trim)
+        {
+            var along = WayOut(curve, t) * (t == 0 ? 1 : -1);
+            var right = new Vector2(-along.Y, along.X);
+            var sides = leaving[t == 0 ? road.StartNode : road.EndNode].Where(l => l.Road != road).Select(l => Vector2.Dot(l.Way, right)).ToList();
+            return (sides.Any(s => s < -0.3f) ? trim : 0, sides.Any(s => s > 0.3f) ? trim : 0);
         }
 
         float Trim(string node) => ends[node].Count() < 3 ? 0 : ends[node].Max(r => r.GetHalfDeck()) + 1;
@@ -73,14 +94,14 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
 
     // ---- Paint ----
 
-    private static Vector3 ColorOf(Road road) => road.Surface == RoadSurface.Dirt ? SceneBuilder.DirtColor : SceneBuilder.AsphaltColor;
+    private static Vector3 ColorOf(Road road) => road.Surface == RoadSurface.Dirt ? RoadPaint.DirtColor : RoadPaint.AsphaltColor;
 
     private void AddRibbon(Road road, RoadCurve curve, float halfWidth, Vector3 color) =>
-        addPiece(("deck ribbon", road.Structure, curve, halfWidth, color), FlatPass.DeckPaint, [], () =>
+        addPiece(road, ("deck ribbon", road.Structure, curve, halfWidth, color), FlatPass.DeckPaint, [], () =>
         {
             var line = LineOf(road, curve);
             var triangles = new List<Vector2>();
-            SceneBuilder.Ribbon(Flat(line), 0, halfWidth, triangles);
+            RoadPaint.Ribbon(Flat(line), 0, halfWidth, triangles);
             return Lifted(line, triangles, color);
         });
 
@@ -88,45 +109,42 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
     /// Where a ground road comes in from the side at the end of a bridge or tunnel, its surface has to
     /// cross the pavement there. Roads that simply carry on need nothing.
     /// </summary>
-    private void AddMouths(List<(Road Road, RoadCurve Curve)> all, List<(Road Road, RoadCurve Curve)> raised)
+    private void AddMouths(ILookup<string, (string Node, Road Road, Vector2 Way)> leaving, List<(Road Road, RoadCurve Curve)> raised)
     {
-        var leaving = all.Where(r => r.Road.FollowsGround()).SelectMany(r => new[]
-        {
-            (Node: r.Road.StartNode, r.Road, Way: Way(r.Curve, 0)), (Node: r.Road.EndNode, r.Road, Way: Way(r.Curve, 1))
-        }).ToLookup(x => x.Node);
         foreach (var (road, curve) in raised)
             foreach (var (node, t) in new[] { (road.StartNode, 0f), (road.EndNode, 1f) })
                 foreach (var (_, side, way) in leaving[node])
                 {
-                    var along = Way(curve, t);
+                    if (!side.FollowsGround()) continue;
+                    var along = WayOut(curve, t);
                     var cos = Vector2.Dot(along, way);
                     if (cos < -0.5f) continue;
                     // Far enough to reach the outer edge with both corners, however slanted the road is.
                     var sin = Math.Max(0.3f, Math.Abs(along.X * way.Y - along.Y * way.X));
                     Vector2 start = curve.Point(t).Flat(), end = start + way * ((road.GetHalfDeck() + side.GetWidth() / 2 * Math.Abs(cos)) / sin);
-                    addPiece(("mouth", curve, t, end, side.GetWidth(), ColorOf(side)), FlatPass.DeckPaint, [], () =>
+                    addPiece(road, ("mouth", curve, t, end, side.GetWidth(), ColorOf(side)), FlatPass.DeckPaint, [], () =>
                     {
                         var triangles = new List<Vector2>();
-                        SceneBuilder.Ribbon([start, end], 0, side.GetWidth() / 2, triangles);
+                        RoadPaint.Ribbon([start, end], 0, side.GetWidth() / 2, triangles);
                         return Lifted(LineOf(road, curve), triangles, ColorOf(side));
                     });
                 }
-
-        // Which way a road goes when it leaves its start (0) or end (1).
-        static Vector2 Way(RoadCurve curve, float t)
-        {
-            var way = (curve.Point(t == 0 ? 0.05f : 0.95f) - curve.Point(t)).Flat();
-            return way.LengthSquared() < 1e-8f ? Vector2.UnitX : Vector2.Normalize(way);
-        }
     }
 
-    private void AddDisc(Vector3 center, float radius, Vector3 color) =>
-        addPiece(("deck disc", center, radius, color), FlatPass.DeckPaint, [],
-            () => SceneBuilder.Disc(center.Flat(), radius).Select(p => new FlatVertex(p.Lift(center.Y), new(color, FlatStyle.Paint))));
+    /// <summary>Which way a road goes when it leaves its start (0) or end (1).</summary>
+    private static Vector2 WayOut(RoadCurve curve, float t)
+    {
+        var way = (curve.Point(t == 0 ? 0.05f : 0.95f) - curve.Point(t)).Flat();
+        return way.LengthSquared() < 1e-8f ? Vector2.UnitX : Vector2.Normalize(way);
+    }
+
+    private void AddDisc(Road owner, Vector3 center, float radius, Vector3 color) =>
+        addPiece(owner, ("deck disc", center, radius, color), FlatPass.DeckPaint, [],
+            () => RoadPaint.Disc(center.Flat(), radius).Select(p => new SurfaceVertex(p.Lift(center.Y), Vector3.UnitY, color)));
 
     /// <summary>Puts flat triangles on the road surface.</summary>
-    private static IEnumerable<FlatVertex> Lifted(Vector3[] line, List<Vector2> triangles, Vector3 color) =>
-        triangles.Select(p => new FlatVertex(p.Lift(HeightOn(line, p)), new(color, FlatStyle.Paint)));
+    private static IEnumerable<SurfaceVertex> Lifted(Vector3[] line, List<Vector2> triangles, Vector3 color) =>
+        triangles.Select(p => new SurfaceVertex(p.Lift(HeightOn(line, p)), Vector3.UnitY, color));
 
     /// <summary>
     /// Height of the line next to a point. It uses the straight pieces that the solid parts are made
@@ -150,9 +168,9 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
 
     // ---- Bridges ----
 
-    private static List<FlatVertex> Deck(RoadCurve curve, float half, float trimStart, float trimEnd)
+    private static List<SurfaceVertex> Deck(RoadCurve curve, float half, float trimStart, float trimEnd)
     {
-        var output = new List<FlatVertex>();
+        var output = new List<SurfaceVertex>();
         var line = curve.Sample();
         var sides = Sides(line);
         Vector3 down = new(0, -DeckThickness, 0), up = new(0, RailingHeight, 0);
@@ -184,12 +202,12 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
         return output;
     }
 
-    private static List<FlatVertex> JointSlab(Vector3 center, float radius)
+    private static List<SurfaceVertex> JointSlab(Vector3 center, float radius)
     {
-        var output = new List<FlatVertex>();
-        var disc = SceneBuilder.Disc(center.Flat(), radius);
+        var output = new List<SurfaceVertex>();
+        var disc = RoadPaint.Disc(center.Flat(), radius);
         foreach (var height in new[] { center.Y, center.Y - DeckThickness })
-            output.AddRange(disc.Select(p => new FlatVertex(p.Lift(height), Paint(Concrete, height == center.Y ? Vector3.UnitY : -Vector3.UnitY))));
+            output.AddRange(disc.Select(p => new SurfaceVertex(p.Lift(height), height == center.Y ? Vector3.UnitY : -Vector3.UnitY, Concrete)));
         for (var i = 0; i < disc.Count; i += 3)
         {
             Vector3 a = disc[i + 1].Lift(center.Y), b = disc[i + 2].Lift(center.Y), down = new(0, -DeckThickness, 0);
@@ -212,7 +230,7 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
             var ahead = curve.Point(Math.Min(1, t + 0.01f)) - curve.Point(Math.Max(0, t - 0.01f));
             var along = Vector3.Normalize(ahead with { Y = 0 });
             var half = Math.Min(road.GetHalfDeck() * 0.55f, 5);
-            addPiece(("pillar", top, foot, along, half), FlatPass.Structure, [], () => Pillar(top, foot, along, half));
+            addPiece(road, ("pillar", top, foot, along, half), FlatPass.Structure, [], () => Pillar(top, foot, along, half));
         }
 
         bool StandsOnRoad(Vector3 foot)
@@ -230,9 +248,9 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
         }
     }
 
-    private static List<FlatVertex> Pillar(Vector3 top, Vector3 foot, Vector3 along, float half)
+    private static List<SurfaceVertex> Pillar(Vector3 top, Vector3 foot, Vector3 along, float half)
     {
-        var output = new List<FlatVertex>();
+        var output = new List<SurfaceVertex>();
         // A little into the ground, so that it also stands firmly on a slope.
         var down = new Vector3(0, foot.Y - top.Y - 2, 0);
         var side = new Vector3(-along.Z, 0, along.X);
@@ -277,7 +295,7 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
         })];
     }
 
-    private List<FlatVertex> TunnelOpenings(RoadCurve curve, float half)
+    private List<SurfaceVertex> TunnelOpenings(RoadCurve curve, float half)
     {
         var pieces = new List<Vector2>();
         var slices = Slices(curve, half);
@@ -288,12 +306,12 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
             Drape.Triangle(ground, a.Left.Flat(), b.Left.Flat(), b.Right.Flat(), pieces);
             Drape.Triangle(ground, a.Left.Flat(), b.Right.Flat(), a.Right.Flat(), pieces);
         }
-        return [.. pieces.Select(p => new FlatVertex(ground.Drop(p), default))];
+        return [.. pieces.Select(p => new SurfaceVertex(ground.Drop(p), Vector3.UnitY, default))];
     }
 
-    private List<FlatVertex> Tunnel(RoadCurve curve, float half, float trimStart, float trimEnd)
+    private List<SurfaceVertex> Tunnel(RoadCurve curve, float half, (float Left, float Right) openStart, (float Left, float Right) openEnd)
     {
-        var output = new List<FlatVertex>();
+        var output = new List<SurfaceVertex>();
         var slices = Slices(curve, half);
         var length = Length([.. slices.Select(s => s.Center)]);
         var travelled = 0f;
@@ -306,12 +324,9 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
 
             travelled += Vector3.Distance(a.Center, b.Center);
             // No walls across the mouths of a junction.
-            if (travelled >= trimStart && travelled <= length - trimEnd)
-            {
-                Wall(a.Left, b.Left, a.GroundLeft, b.GroundLeft, side);
-                Wall(a.Right, b.Right, a.GroundRight, b.GroundRight, -side);
-            }
-            if (closed) Quad(output, Roof(a.Left), Roof(b.Left), Roof(b.Right), Roof(a.Right), Vector3.UnitY, TunnelCeiling);
+            if (travelled >= openStart.Left && travelled <= length - openEnd.Left) Wall(a.Left, b.Left, a.GroundLeft, b.GroundLeft, side);
+            if (travelled >= openStart.Right && travelled <= length - openEnd.Right) Wall(a.Right, b.Right, a.GroundRight, b.GroundRight, -side);
+            if (closed) Quad(output, Roof(a.Left), Roof(b.Left), Roof(b.Right), Roof(a.Right), -Vector3.UnitY, TunnelCeiling);
 
             // The portal: a wall above the opening, from the tunnel roof up to the ground.
             var wasClosed = i > 1 && slices[i - 2].IsClosed && a.IsClosed;
@@ -336,7 +351,7 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
 
     private List<TerrainTile> TilesUnder(RoadCurve curve, Road road)
     {
-        var (min, max) = SceneBuilder.Bounds(curve, road.GetHalfDeck());
+        var (min, max) = RoadPaint.Bounds(curve, road.GetHalfDeck());
         return ground.TilesUnder(min, max);
     }
 
@@ -373,11 +388,6 @@ internal sealed class StructureBuilder(Ground ground, AddPiece addPiece)
         return [.. result];
     }
 
-    private static Vector4 Paint(Vector3 color, Vector3 normal) => new(color * SceneBuilder.Shade(normal), FlatStyle.Paint);
-
-    private static void Quad(List<FlatVertex> output, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Vector3 color)
-    {
-        var paint = Paint(color, normal);
-        output.AddRange([new(a, paint), new(b, paint), new(c, paint), new(a, paint), new(c, paint), new(d, paint)]);
-    }
+    private static void Quad(List<SurfaceVertex> output, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Vector3 color)
+        => output.AddRange([new(a, normal, color), new(b, normal, color), new(c, normal, color), new(a, normal, color), new(c, normal, color), new(d, normal, color)]);
 }

@@ -1,12 +1,32 @@
 using Avalonia;
 using Avalonia.OpenGL;
+using BadCityPlanner.Core.Storage;
+using BadCityPlanner.Editor.Export;
 
 namespace BadCityPlanner.Editor;
 
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static int Main(string[] args) =>
+        args is [var world, "--export", var target] ? Export(world, target) : BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+
+    /// <summary>Exports without opening a window, for scripts and build pipelines.</summary>
+    private static int Export(string worldFolder, string target)
+    {
+        try
+        {
+            var (world, warnings) = WorldStore.Load(worldFolder);
+            foreach (var warning in warnings) Console.Error.WriteLine(warning);
+            WorldExporter.Export(world, target);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine(e.Message);
+            return 1;
+        }
+    }
 
     public static AppBuilder BuildAvaloniaApp()
     {

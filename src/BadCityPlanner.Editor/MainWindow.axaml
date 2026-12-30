@@ -13,6 +13,7 @@
     <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenCommand}" />
     <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
     <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SaveAsCommand}" />
+    <KeyBinding Gesture="Ctrl+E" Command="{Binding ExportCommand}" />
     <KeyBinding Gesture="F5" Command="{Binding ReloadCommand}" />
     <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
     <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
@@ -69,6 +70,7 @@
           <Button Classes="bar" Content="Open" Command="{Binding OpenCommand}" ToolTip.Tip="Open a world folder (Ctrl+O)" />
           <Button Classes="bar" Content="Save" Command="{Binding SaveCommand}" ToolTip.Tip="Save (Ctrl+S)" />
           <Button Classes="bar" Content="Save as" Command="{Binding SaveAsCommand}" ToolTip.Tip="Save to another folder (Ctrl+Shift+S)" />
+          <Button Classes="bar" Content="Export" Command="{Binding ExportCommand}" ToolTip.Tip="Export as glTF for a game engine or Blender (Ctrl+E)" />
           <Button Classes="bar" Content="Reload" Command="{Binding ReloadCommand}" ToolTip.Tip="Read the files again, e.g. after notes were answered (F5)" />
           <Button Classes="bar" Content="Sample" Command="{Binding OpenSampleCommand}" ToolTip.Tip="Open the sample island" />
           <Button Classes="bar" Content="Undo" Command="{Binding UndoCommand}" ToolTip.Tip="{Binding UndoTip}" Margin="14,0,0,0" />
