@@ -1,0 +1,22 @@
+; Open this folder in Godot 4.4 or later. README.md explains how to get a world into it.
+
+config_version=5
+
+[application]
+
+config/name="Bad City"
+run/main_scene="res://drive.tscn"
+config/features=PackedStringArray("4.4", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/bad_city_planner/plugin.cfg")
+
+[physics]
+
+3d/physics_engine="Jolt Physics"

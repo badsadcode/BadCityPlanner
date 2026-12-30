@@ -72,11 +72,14 @@ while you were editing, the editor asks before it overwrites them.
 **Export** writes one `.glb` file with the ground, roads, buildings and notes, custom properties included. What is in it,
 and how to export from a script: [docs/gltf-export.md](docs/gltf-export.md).
 
+For Godot there is a ready project in [`godot`](godot/README.md): export into it, press play, and drive around.
+
 ## Code
 
 - `src/BadCityPlanner.Core`: world model, edits with undo, road network, file format. No UI; games and exporters can use it.
 - `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `Export` writes glTF; `ViewModels` run the panels.
 - `tests/BadCityPlanner.Tests`
+- `godot`: the add-on that completes exported worlds in Godot, and a test drive.
 
 Rules that keep it simple: entities are immutable, and every change goes through `EditHistory`, so everything can be undone.
 

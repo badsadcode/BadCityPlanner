@@ -1,0 +1,6 @@
+.godot/
+# The world is exported from the editor, and every import can be repeated.
+/world.glb
+/world.glb.import
+/world_*.png
+/world_*.png.import

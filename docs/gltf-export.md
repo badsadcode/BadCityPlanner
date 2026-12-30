@@ -38,4 +38,5 @@ Metres, Y up, X east, north is -Z: the same as in the [world format](world-forma
   so nothing flickers. Tunnels leave real holes in the ground.
 - There is no collision data, because glTF has no standard for it. Generate it from the meshes under Ground and Roads.
 - There are no lights, only glowing lamps.
+- The [Godot add-on](../godot/README.md) adds both by itself.
 - There is no traffic data beyond the `extras`. Nodes and curves of roads are in the world files.

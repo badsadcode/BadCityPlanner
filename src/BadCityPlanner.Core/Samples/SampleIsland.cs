@@ -79,6 +79,8 @@ public static class SampleIsland
                 random.Next(360)));
         }
         edit.Put(ObjectCatalog.Find("marker.spawn")!.Create(edit.Ground.Drop(new Vector2(-114, -82))) with { Name = "Lookout" });
+        // On the avenue, in the right lane, looking at the bridge.
+        edit.Put(ObjectCatalog.Find("marker.spawn")!.Create(new(100, 0, -18.25f), 270) with { Name = "Start" });
 
         edit.Put(new Note
         {
