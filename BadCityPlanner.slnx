@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BadCityPlanner.Core/BadCityPlanner.Core.csproj" />
+    <Project Path="src/BadCityPlanner.Editor/BadCityPlanner.Editor.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BadCityPlanner.Tests/BadCityPlanner.Tests.csproj" />
+  </Folder>
+</Solution>

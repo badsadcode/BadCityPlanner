@@ -1,0 +1,153 @@
+using System.Globalization;
+using System.Numerics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using BadCityPlanner.Core.Editing;
+using BadCityPlanner.Core.Geometry;
+using BadCityPlanner.Core.Model;
+
+namespace BadCityPlanner.Editor.Viewport;
+
+/// <summary>Everything drawn on top of the map: note pins, selection outlines, handles and tool previews.</summary>
+internal sealed class ViewportOverlay(WorldViewport view) : Control
+{
+    private static readonly IBrush Accent = Brush.Parse("#ff5fa2"), Open = Brush.Parse("#ffb84d"),
+        Done = Brush.Parse("#5fd39a"), Dark = Brush.Parse("#e61a1626"), Light = Brush.Parse("#f4f0ff");
+    private static readonly IPen SelectionPen = new Pen(Accent, 2), PreviewPen = new Pen(Accent, 2, DashStyle.Dash),
+        ThinPen = new Pen(Accent, 1), PinPen = new Pen(Dark, 1.5), RangePen = new Pen(Brush.Parse("#6fb7ff"), 1.5, DashStyle.Dash);
+    private const double PinRadius = 9, PinHeight = 26;
+
+    private Camera Camera => view.Camera;
+    private EditorSession Session => view.Session;
+
+    /// <summary>Clickable part of a note pin whose tip is at the given point.</summary>
+    public static Rect PinBounds(Point tip) => new(tip.X - PinRadius, tip.Y - PinHeight - PinRadius, PinRadius * 2, PinHeight + PinRadius);
+
+    public override void Render(DrawingContext context)
+    {
+        if (view.GraphicsFailed)
+            DrawText(context, "The map cannot be drawn: OpenGL did not start. Updating the graphics driver usually helps.", new Point(20, 30));
+        foreach (var id in Session.Selection)
+            if (Session.World.TryGet<Entity>(id, out var entity)) DrawSelected(context, entity);
+        DrawHandles(context);
+        DrawPreview(context);
+        foreach (var note in Session.World.All<Note>()) DrawNote(context, note);
+        if (view.SelectionBox is { } box) context.DrawRectangle(new SolidColorBrush(Colors.White, 0.08), ThinPen, box);
+    }
+
+    private void DrawSelected(DrawingContext context, Entity entity)
+    {
+        switch (entity)
+        {
+            case WorldObject obj:
+                DrawBox(context, SelectionPen, obj);
+                if (obj.Properties.GetValueOrDefault("radius") is NumberValue { Value: > 0 } radius)
+                    DrawLine(context, RangePen, Circle(obj.Position, (float)radius.Value));
+                break;
+            case Road road:
+                var line = Session.World.CurveOf(road).Sample();
+                var half = road.GetWidth() / 2;
+                DrawLine(context, SelectionPen, Side(line, half));
+                DrawLine(context, SelectionPen, Side(line, -half));
+                break;
+            case Area area:
+                DrawLine(context, SelectionPen, [.. area.Points.Append(area.Points[0]).Select(p => p.Lift())]);
+                break;
+        }
+    }
+
+    private void DrawHandles(DrawingContext context)
+    {
+        foreach (var handle in view.Handles())
+        {
+            if (Camera.Project(handle.Position) is not { } at) continue;
+            if (handle.Anchor is { } anchor && Camera.Project(anchor) is { } from)
+            {
+                context.DrawLine(ThinPen, from, at);
+                context.DrawEllipse(Dark, SelectionPen, at, 5, 5);
+            }
+            else context.DrawRectangle(Light, SelectionPen, new Rect(at.X - 5, at.Y - 5, 10, 10));
+        }
+    }
+
+    private void DrawPreview(DrawingContext context)
+    {
+        if (view.Cursor3D is not { } cursor) return;
+        switch (Session.Tool)
+        {
+            case Tool.Place:
+                DrawBox(context, PreviewPen, Session.PlaceType.Create(cursor, view.PlaceRotation));
+                break;
+            case Tool.Road:
+                var half = Session.RoadStyle.GetWidth() / 2;
+                DrawLine(context, PreviewPen, Circle(cursor, half));
+                if (view.RoadStart is not { } start || Vector3.Distance(start, cursor) < 0.01f) break;
+                DrawLine(context, PreviewPen, Side([start, cursor], half));
+                DrawLine(context, PreviewPen, Side([start, cursor], -half));
+                DrawLabel(context, cursor, $"{Vector3.Distance(start, cursor):0} m");
+                break;
+            case Tool.Area:
+                DrawLine(context, PreviewPen, [.. view.AreaPoints.Select(p => p.Lift()), cursor]);
+                foreach (var point in view.AreaPoints)
+                    if (Camera.Project(point.Lift()) is { } corner)
+                        context.DrawRectangle(Light, SelectionPen, new Rect(corner.X - 4, corner.Y - 4, 8, 8));
+                break;
+        }
+    }
+
+    private void DrawNote(DrawingContext context, Note note)
+    {
+        if (Camera.Project(note.Position) is not { } tip || !Bounds.Inflate(200).Contains(tip)) return;
+        var selected = Session.Selection.Contains(note.Id);
+        var color = note.Status == NoteStatus.Done ? Done : Open;
+        var head = tip - new Point(0, PinHeight);
+        context.DrawLine(new Pen(selected ? Accent : Dark, 2), tip, head);
+        context.DrawEllipse(color, selected ? new Pen(Accent, 3) : PinPen, head, PinRadius, PinRadius);
+
+        // Finished notes keep their pin but stop shouting.
+        if (note.Text.Length == 0 || note.Status == NoteStatus.Done && !selected) return;
+        var firstLine = note.Text.ReplaceLineEndings("\n").Split('\n')[0];
+        DrawText(context, firstLine.Length > 42 ? firstLine[..40] + "…" : firstLine, head + new Point(PinRadius + 6, 0));
+    }
+
+    private void DrawLabel(DrawingContext context, Vector3 at, string text)
+    {
+        if (Camera.Project(at) is { } point) DrawText(context, text, point + new Point(16, -16));
+    }
+
+    private static void DrawText(DrawingContext context, string text, Point left)
+    {
+        var formatted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, 12, Light);
+        var origin = new Point(left.X + 7, left.Y - formatted.Height / 2);
+        context.DrawRectangle(Dark, null, new RoundedRect(new Rect(left.X, origin.Y - 3, formatted.Width + 14, formatted.Height + 6), 5));
+        context.DrawText(formatted, origin);
+    }
+
+    private void DrawBox(DrawingContext context, IPen pen, WorldObject obj)
+    {
+        var placement = Matrix4x4.CreateRotationY(float.DegreesToRadians(obj.Rotation)) * Matrix4x4.CreateTranslation(obj.Position);
+        Vector3[] bottom = [Corner(-1, -1), Corner(1, -1), Corner(1, 1), Corner(-1, 1), Corner(-1, -1)];
+        var top = bottom.Select(p => p + new Vector3(0, obj.Size.Y, 0)).ToArray();
+        DrawLine(context, pen, bottom);
+        DrawLine(context, pen, top);
+        for (var i = 0; i < 4; i++) DrawLine(context, pen, [bottom[i], top[i]]);
+
+        Vector3 Corner(int x, int z) => Vector3.Transform(new Vector3(x * obj.Size.X / 2, 0, z * obj.Size.Z / 2), placement);
+    }
+
+    private void DrawLine(DrawingContext context, IPen pen, IReadOnlyList<Vector3> points)
+    {
+        for (var i = 1; i < points.Count; i++)
+            if (Camera.Project(points[i - 1]) is { } a && Camera.Project(points[i]) is { } b) context.DrawLine(pen, a, b);
+    }
+
+    private static Vector3[] Circle(Vector3 center, float radius) => [.. Enumerable.Range(0, 49).Select(i =>
+        center + new Vector3(MathF.Cos(i * MathF.Tau / 48), 0, MathF.Sin(i * MathF.Tau / 48)) * radius)];
+
+    private static Vector3[] Side(Vector3[] line, float offset) => [.. line.Select((p, i) =>
+    {
+        var along = line[Math.Min(i + 1, line.Length - 1)] - line[Math.Max(i - 1, 0)];
+        return along.LengthSquared() < 1e-8f ? p : p + Vector3.Normalize(new(-along.Z, 0, along.X)) * offset;
+    })];
+}

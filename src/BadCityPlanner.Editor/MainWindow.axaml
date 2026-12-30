@@ -1,0 +1,187 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:BadCityPlanner.Editor.ViewModels"
+        xmlns:ed="using:BadCityPlanner.Editor"
+        xmlns:view="using:BadCityPlanner.Editor.Viewport"
+        x:Class="BadCityPlanner.Editor.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="{Binding WindowTitle}"
+        Width="1440" Height="900" MinWidth="900" MinHeight="560"
+        Background="{StaticResource PanelBrush}">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Ctrl+N" Command="{Binding NewCommand}" />
+    <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenCommand}" />
+    <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
+    <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SaveAsCommand}" />
+    <KeyBinding Gesture="F5" Command="{Binding ReloadCommand}" />
+    <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
+    <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
+    <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding RedoCommand}" />
+    <KeyBinding Gesture="Ctrl+D" Command="{Binding DuplicateCommand}" />
+  </Window.KeyBindings>
+
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:TextField">
+      <TextBox Text="{Binding Value}" AcceptsReturn="{Binding IsMultiline}" MinHeight="{Binding MinHeight}" TextWrapping="{Binding Wrapping}" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:NumberField">
+      <NumericUpDown Value="{Binding Value}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Increment="{Binding Step}" FormatString="0.###" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:BoolField">
+      <CheckBox IsChecked="{Binding Value}" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ColorField">
+      <ColorPicker Color="{Binding Value}" IsAlphaEnabled="False" IsAlphaVisible="False" HorizontalAlignment="Stretch" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ChoiceField">
+      <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}" HorizontalAlignment="Stretch" />
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Window.Resources>
+    <DataTemplate x:Key="FieldRow" DataType="vm:Field">
+      <Grid ColumnDefinitions="96,*,Auto" Margin="0,3">
+        <TextBlock Classes="muted" Text="{Binding Label}" VerticalAlignment="Top" Margin="0,8,8,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+        <ContentControl Grid.Column="1" Content="{Binding}" />
+        <Button Grid.Column="2" Classes="bar" Content="✕" Margin="4,0,0,0" ToolTip.Tip="Remove property"
+                Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" />
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,6">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <CheckBox x:Name="GridToggle" Content="Grid" IsChecked="True" />
+          <CheckBox Content="Snap" IsChecked="{Binding SnapToGrid}" Margin="8,0,0,0" />
+          <ComboBox ItemsSource="{x:Static vm:MainViewModel.GridSizes}" SelectedItem="{Binding GridSize}" MinWidth="76">
+            <ComboBox.ItemTemplate>
+              <DataTemplate><TextBlock Text="{Binding StringFormat='{}{0} m'}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <RadioButton x:Name="View2D" Content="2D" GroupName="View" Margin="16,0,0,0" ToolTip.Tip="Look straight down (Tab)" />
+          <RadioButton x:Name="View3D" Content="3D" GroupName="View" IsChecked="True" ToolTip.Tip="Free camera (Tab)" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <TextBlock Text="BAD CITY PLANNER" FontWeight="Black" LetterSpacing="1.5" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+          <Button Classes="bar" Content="New" Command="{Binding NewCommand}" ToolTip.Tip="New world (Ctrl+N)" />
+          <Button Classes="bar" Content="Open" Command="{Binding OpenCommand}" ToolTip.Tip="Open a world folder (Ctrl+O)" />
+          <Button Classes="bar" Content="Save" Command="{Binding SaveCommand}" ToolTip.Tip="Save (Ctrl+S)" />
+          <Button Classes="bar" Content="Save as" Command="{Binding SaveAsCommand}" ToolTip.Tip="Save to another folder (Ctrl+Shift+S)" />
+          <Button Classes="bar" Content="Reload" Command="{Binding ReloadCommand}" ToolTip.Tip="Read the files again, e.g. after notes were answered (F5)" />
+          <Button Classes="bar" Content="Sample" Command="{Binding OpenSampleCommand}" ToolTip.Tip="Open the sample island" />
+          <Button Classes="bar" Content="Undo" Command="{Binding UndoCommand}" ToolTip.Tip="{Binding UndoTip}" Margin="14,0,0,0" />
+          <Button Classes="bar" Content="Redo" Command="{Binding RedoCommand}" ToolTip.Tip="{Binding RedoTip}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,5">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding StatusText}" Margin="24,0,0,0" />
+        <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding CursorText}" />
+        <TextBlock Classes="muted" Text="{Binding Hint}" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="210,4,*,4,320">
+      <Grid Grid.Column="0" RowDefinitions="Auto,*" Margin="8">
+        <ListBox x:Name="ToolList" ItemsSource="{x:Static vm:MainViewModel.Tools}" SelectedItem="{Binding SelectedTool}">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:ToolItem">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Shortcut}" VerticalAlignment="Center" />
+                <PathIcon Data="{Binding Icon}" Width="16" Height="16" Margin="0,0,10,0" />
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Panel Grid.Row="1" Margin="0,10,0,0">
+          <ListBox ItemsSource="{x:Static vm:MainViewModel.Palette}" SelectedItem="{Binding SelectedPaletteItem}" IsVisible="{Binding IsPlacing}">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:PaletteItem">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Category}" VerticalAlignment="Center" />
+                  <Border Width="14" Height="14" CornerRadius="4" Background="{Binding Swatch}" Margin="0,0,10,0" />
+                  <TextBlock Text="{Binding Name}" />
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <ListBox ItemsSource="{x:Static vm:MainViewModel.RoadPresets}" SelectedItem="{Binding SelectedRoadPreset}" IsVisible="{Binding IsDrawingRoad}">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="ed:RoadPreset">
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" />
+                  <TextBlock Classes="muted" Text="{Binding Description}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <ListBox ItemsSource="{x:Static vm:MainViewModel.Surfaces}" SelectedItem="{Binding SelectedSurface}" IsVisible="{Binding IsDrawingArea}">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:SurfaceItem">
+                <DockPanel>
+                  <Border Width="14" Height="14" CornerRadius="4" Background="{Binding Swatch}" Margin="0,0,10,0" />
+                  <TextBlock Text="{Binding Surface}" />
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Panel>
+      </Grid>
+
+      <GridSplitter Grid.Column="1" Background="{StaticResource LineBrush}" />
+      <view:WorldViewport x:Name="Map" Grid.Column="2" />
+      <GridSplitter Grid.Column="3" Background="{StaticResource LineBrush}" />
+
+      <Grid Grid.Column="4" RowDefinitions="3*,4,2*">
+        <DockPanel Margin="12,10">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock Classes="heading" Text="{Binding Inspector.Title}" />
+            <SelectableTextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="{Binding Inspector.Subtitle}" />
+          </StackPanel>
+          <ScrollViewer>
+            <StackPanel Margin="0,0,12,0">
+              <ItemsControl x:Name="FieldList" ItemsSource="{Binding Inspector.Fields}" ItemTemplate="{StaticResource FieldRow}" />
+              <StackPanel IsVisible="{Binding Inspector.HasProperties}" Margin="0,12,0,0">
+                <TextBlock Classes="heading" Text="Custom properties" Margin="0,0,0,4" />
+                <ItemsControl ItemsSource="{Binding Inspector.CustomFields}" ItemTemplate="{StaticResource FieldRow}" />
+                <Grid ColumnDefinitions="*,100,Auto" Margin="0,6,0,0">
+                  <TextBox PlaceholderText="New property" Text="{Binding Inspector.NewPropertyName}" />
+                  <ComboBox Grid.Column="1" Margin="4,0" ItemsSource="{x:Static vm:InspectorViewModel.PropertyKinds}" SelectedItem="{Binding Inspector.NewPropertyKind}" HorizontalAlignment="Stretch" />
+                  <Button Grid.Column="2" Content="Add" Command="{Binding Inspector.AddPropertyCommand}" />
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+
+        <GridSplitter Grid.Row="1" Background="{StaticResource LineBrush}" />
+
+        <DockPanel Grid.Row="2" Margin="12,10">
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <CheckBox DockPanel.Dock="Right" Content="Show done" IsChecked="{Binding ShowDoneNotes}" />
+            <TextBlock Classes="heading" Text="{Binding NotesTitle}" VerticalAlignment="Center" />
+          </DockPanel>
+          <ListBox ItemsSource="{Binding Notes}" SelectedItem="{Binding SelectedNote}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:NoteItem">
+                <DockPanel>
+                  <Ellipse Width="9" Height="9" Fill="{Binding Dot}" Margin="0,5,9,0" VerticalAlignment="Top" />
+                  <StackPanel>
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="muted" Text="{Binding Reply, StringFormat='↳ {0}'}" IsVisible="{Binding HasReply}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" Text="{Binding About}" />
+                  </StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

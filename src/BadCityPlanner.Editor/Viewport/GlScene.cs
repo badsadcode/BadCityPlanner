@@ -1,0 +1,266 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.OpenGL;
+using Avalonia.OpenGL.Controls;
+using Silk.NET.OpenGL;
+
+namespace BadCityPlanner.Editor.Viewport;
+
+/// <summary>Draws the world with OpenGL. Knows nothing about tools or selection.</summary>
+public sealed class GlScene : OpenGlControlBase
+{
+    private GL _gl = null!;
+    private uint _emptyVao, _flatVao, _flatBuffer, _solidVao, _solidBuffer, _instanceBuffer;
+    private uint _skyProgram, _copyProgram, _flatProgram, _solidProgram;
+    private uint _sampledFrame, _colorBuffer, _depthBuffer, _resolvedFrame, _resolvedTexture;
+    private PixelSize _frameSize;
+    private int _flatCount;
+    private readonly Dictionary<SolidMesh, (int First, uint Count)> _meshRanges = [];
+    private readonly Dictionary<SolidMesh, (int First, uint Count)> _instanceRanges = [];
+    private SceneGeometry? _pendingGeometry, _geometry;
+
+    public Camera Camera { get; set; } = new();
+    public bool ShowGrid { get; set; } = true;
+
+    /// <summary>False until the first frame. Avalonia only logs when it cannot start OpenGL.</summary>
+    public bool HasRendered { get; private set; }
+
+    public void SetGeometry(SceneGeometry geometry)
+    {
+        _pendingGeometry = _geometry = geometry;
+        RequestNextFrameRendering();
+    }
+
+    protected override void OnOpenGlInit(GlInterface glInterface)
+    {
+        _gl = GL.GetApi(glInterface.GetProcAddress);
+        var header = GlVersion.Type == GlProfileType.OpenGLES
+            ? "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+            : "#version 330 core\n";
+        _skyProgram = Compile(header, Shaders.FullscreenVertex, Shaders.SkyFragment);
+        _copyProgram = Compile(header, Shaders.FullscreenVertex, Shaders.CopyFragment);
+        _flatProgram = Compile(header, Shaders.FlatVertex, Shaders.FlatFragment);
+        _solidProgram = Compile(header, Shaders.SolidVertex, Shaders.SolidFragment);
+
+        _emptyVao = _gl.GenVertexArray();
+        CreateFlatLayout();
+        CreateSolidLayout();
+        // The context may have been lost and recreated, so upload what we last had.
+        _pendingGeometry = _geometry;
+        _frameSize = default;
+    }
+
+    protected override void OnOpenGlDeinit(GlInterface glInterface)
+    {
+        DeleteFrame();
+        foreach (var buffer in new[] { _flatBuffer, _solidBuffer, _instanceBuffer }) _gl.DeleteBuffer(buffer);
+        foreach (var vao in new[] { _emptyVao, _flatVao, _solidVao }) _gl.DeleteVertexArray(vao);
+        foreach (var program in new[] { _skyProgram, _copyProgram, _flatProgram, _solidProgram }) _gl.DeleteProgram(program);
+    }
+
+    protected override void OnOpenGlRender(GlInterface glInterface, int targetFrame)
+    {
+        HasRendered = true;
+        var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var size = new PixelSize(Math.Max(1, (int)(Bounds.Width * scaling)), Math.Max(1, (int)(Bounds.Height * scaling)));
+        if (size != _frameSize) CreateFrame(size);
+        if (_pendingGeometry is not null) Upload(_pendingGeometry);
+        _pendingGeometry = null;
+
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _sampledFrame);
+        _gl.Viewport(0, 0, (uint)size.Width, (uint)size.Height);
+        _gl.Disable(EnableCap.Blend);
+        _gl.Disable(EnableCap.CullFace);
+        _gl.Disable(EnableCap.ScissorTest);
+        _gl.DepthMask(true);
+        _gl.Clear(ClearBufferMask.DepthBufferBit);
+        _gl.Disable(EnableCap.DepthTest);
+
+        DrawFullscreen(_skyProgram, () => _gl.Uniform1(Location(_skyProgram, "uHorizon"), Camera.Horizon));
+
+        UseWorldProgram(_flatProgram);
+        _gl.Uniform1(Location(_flatProgram, "uGridOpacity"), ShowGrid ? 0.22f : 0);
+        _gl.BindVertexArray(_flatVao);
+        _gl.DrawArrays(PrimitiveType.Triangles, 0, (uint)_flatCount);
+
+        _gl.Enable(EnableCap.DepthTest);
+        _gl.DepthFunc(DepthFunction.Lequal);
+        UseWorldProgram(_solidProgram);
+        DrawSolids();
+        _gl.Disable(EnableCap.DepthTest);
+
+        // Resolve into our own texture first: a direct resolve needs identical pixel formats, and we do not pick the target's.
+        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _sampledFrame);
+        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _resolvedFrame);
+        _gl.BlitFramebuffer(0, 0, size.Width, size.Height, 0, 0, size.Width, size.Height,
+            ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)targetFrame);
+        _gl.ActiveTexture(TextureUnit.Texture0);
+        _gl.BindTexture(TextureTarget.Texture2D, _resolvedTexture);
+        DrawFullscreen(_copyProgram, () => _gl.Uniform1(Location(_copyProgram, "uImage"), 0));
+        _gl.BindTexture(TextureTarget.Texture2D, 0);
+        _gl.BindVertexArray(0);
+        _gl.UseProgram(0);
+    }
+
+    private void DrawFullscreen(uint program, Action setUniforms)
+    {
+        _gl.UseProgram(program);
+        setUniforms();
+        _gl.BindVertexArray(_emptyVao);
+        _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+    }
+
+    private unsafe void UseWorldProgram(uint program)
+    {
+        _gl.UseProgram(program);
+        var viewProjection = Camera.ViewProjection;
+        _gl.UniformMatrix4(Location(program, "uViewProjection"), 1, false, (float*)&viewProjection);
+        var eye = Camera.Eye;
+        _gl.Uniform3(Location(program, "uEye"), eye.X, eye.Y, eye.Z);
+        _gl.Uniform1(Location(program, "uFogDistance"), Camera.TopDown ? 0 : Camera.Distance * 4 + 1500);
+    }
+
+    private unsafe void DrawSolids()
+    {
+        _gl.BindVertexArray(_solidVao);
+        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _instanceBuffer);
+        foreach (var (mesh, instances) in _instanceRanges)
+        {
+            if (instances.Count == 0) continue;
+            // GLES 3.0 has no base instance, so point the attributes at this mesh's part of the buffer.
+            var start = instances.First * sizeof(SolidInstance);
+            for (uint column = 0; column < 5; column++)
+                _gl.VertexAttribPointer(2 + column, 4, VertexAttribPointerType.Float, false,
+                    (uint)sizeof(SolidInstance), (void*)(start + column * sizeof(Vector4)));
+            var range = _meshRanges[mesh];
+            _gl.DrawArraysInstanced(PrimitiveType.Triangles, range.First, range.Count, instances.Count);
+        }
+    }
+
+    private void Upload(SceneGeometry geometry)
+    {
+        _flatCount = geometry.Flat.Count;
+        Fill(_flatBuffer, geometry.Flat);
+        var instances = new List<SolidInstance>();
+        foreach (var (mesh, list) in geometry.Solids)
+        {
+            _instanceRanges[mesh] = (instances.Count, (uint)list.Count);
+            instances.AddRange(list);
+        }
+        Fill(_instanceBuffer, instances);
+    }
+
+    private void Fill<T>(uint buffer, List<T> data) where T : unmanaged
+    {
+        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
+        _gl.BufferData<T>(BufferTargetARB.ArrayBuffer, CollectionsMarshal.AsSpan(data), BufferUsageARB.DynamicDraw);
+    }
+
+    private unsafe void CreateFlatLayout()
+    {
+        _flatVao = _gl.GenVertexArray();
+        _flatBuffer = _gl.GenBuffer();
+        _gl.BindVertexArray(_flatVao);
+        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _flatBuffer);
+        _gl.EnableVertexAttribArray(0);
+        _gl.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, (uint)sizeof(FlatVertex), (void*)0);
+        _gl.EnableVertexAttribArray(1);
+        _gl.VertexAttribPointer(1, 4, VertexAttribPointerType.Float, false, (uint)sizeof(FlatVertex), (void*)sizeof(Vector3));
+    }
+
+    private unsafe void CreateSolidLayout()
+    {
+        var vertices = new List<SolidVertex>();
+        foreach (var mesh in Enum.GetValues<SolidMesh>())
+        {
+            var built = SolidMeshes.Build(mesh);
+            _meshRanges[mesh] = (vertices.Count, (uint)built.Count);
+            vertices.AddRange(built);
+        }
+        _solidVao = _gl.GenVertexArray();
+        _solidBuffer = _gl.GenBuffer();
+        _instanceBuffer = _gl.GenBuffer();
+        _gl.BindVertexArray(_solidVao);
+        Fill(_solidBuffer, vertices);
+        _gl.EnableVertexAttribArray(0);
+        _gl.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, (uint)sizeof(SolidVertex), (void*)0);
+        _gl.EnableVertexAttribArray(1);
+        _gl.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, (uint)sizeof(SolidVertex), (void*)sizeof(Vector3));
+        for (uint column = 0; column < 5; column++)
+        {
+            _gl.EnableVertexAttribArray(2 + column);
+            _gl.VertexAttribDivisor(2 + column, 1);
+        }
+    }
+
+    private unsafe void CreateFrame(PixelSize size)
+    {
+        DeleteFrame();
+        _frameSize = size;
+        uint width = (uint)size.Width, height = (uint)size.Height;
+        var samples = (uint)Math.Min(4, _gl.GetInteger(GLEnum.MaxSamples));
+
+        _colorBuffer = _gl.GenRenderbuffer();
+        _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _colorBuffer);
+        _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples, InternalFormat.Rgba8, width, height);
+        _depthBuffer = _gl.GenRenderbuffer();
+        _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _depthBuffer);
+        _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, samples, InternalFormat.DepthComponent24, width, height);
+        _sampledFrame = _gl.GenFramebuffer();
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _sampledFrame);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, _colorBuffer);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, RenderbufferTarget.Renderbuffer, _depthBuffer);
+        CheckFrame();
+
+        _resolvedTexture = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, _resolvedTexture);
+        _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, width, height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, null);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+        _resolvedFrame = _gl.GenFramebuffer();
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _resolvedFrame);
+        _gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, _resolvedTexture, 0);
+        CheckFrame();
+    }
+
+    private void CheckFrame()
+    {
+        var status = _gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+        if (status != GLEnum.FramebufferComplete) throw new InvalidOperationException($"Framebuffer is not usable: {status}");
+    }
+
+    private void DeleteFrame()
+    {
+        if (_frameSize == default) return;
+        _gl.DeleteFramebuffer(_sampledFrame);
+        _gl.DeleteFramebuffer(_resolvedFrame);
+        _gl.DeleteRenderbuffer(_colorBuffer);
+        _gl.DeleteRenderbuffer(_depthBuffer);
+        _gl.DeleteTexture(_resolvedTexture);
+        _frameSize = default;
+    }
+
+    private int Location(uint program, string uniform) => _gl.GetUniformLocation(program, uniform);
+
+    private uint Compile(string header, string vertex, string fragment)
+    {
+        var program = _gl.CreateProgram();
+        foreach (var (type, source) in new[] { (ShaderType.VertexShader, vertex), (ShaderType.FragmentShader, fragment) })
+        {
+            var shader = _gl.CreateShader(type);
+            _gl.ShaderSource(shader, header + source);
+            _gl.CompileShader(shader);
+            if (_gl.GetShader(shader, ShaderParameterName.CompileStatus) == 0)
+                throw new InvalidOperationException($"{type} does not compile: {_gl.GetShaderInfoLog(shader)}");
+            _gl.AttachShader(program, shader);
+            _gl.DeleteShader(shader);
+        }
+        _gl.LinkProgram(program);
+        if (_gl.GetProgram(program, ProgramPropertyARB.LinkStatus) == 0)
+            throw new InvalidOperationException($"Shader does not link: {_gl.GetProgramInfoLog(program)}");
+        return program;
+    }
+}
