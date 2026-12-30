@@ -54,12 +54,27 @@ public static class TerrainOperations
         if (shapes.Count == 0) return;
 
         var reach = new Vector2(LevelMargin + LevelSlope);
+        // Which shapes can matter where, so that levelling a whole town does not compare everything with everything.
+        const float block = 32;
+        var shapesIn = new Dictionary<(int X, int Z), List<int>>();
+        for (var i = 0; i < shapes.Count; i++)
+        {
+            Vector2 min = (shapes[i].Min - reach) / block, max = (shapes[i].Max + reach) / block;
+            for (var x = (int)MathF.Floor(min.X); x <= max.X; x++)
+                for (var z = (int)MathF.Floor(min.Y); z <= max.Y; z++)
+                {
+                    if (!shapesIn.TryGetValue((x, z), out var list)) shapesIn[(x, z)] = list = [];
+                    list.Add(i);
+                }
+        }
         Reshape(edit, shapes.Select(s => s.Min).Aggregate(Vector2.Min) - reach, shapes.Select(s => s.Max).Aggregate(Vector2.Max) + reach,
             (p, old) =>
             {
                 float strongest = 0, weights = 0, heights = 0;
-                foreach (var (min, max, at) in shapes)
+                if (!shapesIn.TryGetValue(((int)MathF.Floor(p.X / block), (int)MathF.Floor(p.Y / block)), out var near)) return old;
+                foreach (var i in near)
                 {
+                    var (min, max, at) = shapes[i];
                     if (p.X < min.X - reach.X || p.Y < min.Y - reach.Y || p.X > max.X + reach.X || p.Y > max.Y + reach.Y) continue;
                     var (distance, height) = at(p);
                     var weight = SmoothStep(1 - (distance - LevelMargin) / LevelSlope);

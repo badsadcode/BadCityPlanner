@@ -15,7 +15,8 @@ public sealed class EditHistory(World world)
     public string? RedoLabel => CanRedo ? _redo.Peek().Label : null;
 
     public bool HasUnsavedChanges => !ReferenceEquals(_savedAt, Top);
-    private Edit? Top => CanUndo ? _undo.Peek().Edit : null;
+    /// <summary>The edit that undo would take back.</summary>
+    public Edit? Top => CanUndo ? _undo.Peek().Edit : null;
 
     public void MarkSaved() => _savedAt = Top;
 

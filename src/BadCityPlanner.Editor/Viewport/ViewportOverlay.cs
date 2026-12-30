@@ -84,6 +84,8 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
 
     private void DrawPreview(DrawingContext context)
     {
+        if (Session.Fill.CanAdjust)
+            DrawOnGround(context, ThinPen, [.. Session.Fill.Outline.Append(Session.Fill.Outline[0]).Select(p => p.Lift())]);
         if (view.Cursor3D is not { } cursor) return;
         switch (Session.Tool)
         {
@@ -112,7 +114,7 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
                 DrawOnGround(context, ThinPen, Circle(cursor, Session.BrushRadius / 2));
                 DrawLabel(context, cursor, $"{cursor.Y:0.0} m high");
                 break;
-            case Tool.Area:
+            case Tool.Area or Tool.Fill:
                 DrawOnGround(context, PreviewPen, [.. view.AreaPoints.Select(p => p.Lift()), cursor]);
                 foreach (var point in view.AreaPoints)
                     if (Camera.Project(Session.World.Ground.Drop(point)) is { } corner)

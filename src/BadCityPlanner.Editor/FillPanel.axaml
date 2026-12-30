@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BadCityPlanner.Editor.ViewModels"
+             x:Class="BadCityPlanner.Editor.FillPanel"
+             x:DataType="vm:FillViewModel">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Margin="8,0,8,6" Spacing="6">
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="12" MinHeight="34" />
+      <Button Content="Shuffle" Command="{Binding ShuffleCommand}" IsEnabled="{Binding CanAdjust}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+              ToolTip.Tip="Same settings, other places" />
+      <ComboBox ItemsSource="{x:Static vm:FillViewModel.Patterns}" SelectedItem="{Binding Pattern}" HorizontalAlignment="Stretch">
+        <ComboBox.ItemTemplate>
+          <DataTemplate DataType="vm:PatternItem"><TextBlock Text="{Binding Name}" /></DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Grid ColumnDefinitions="*,96" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+        <TextBlock Classes="muted" Text="Space (m)" VerticalAlignment="Center" ToolTip.Tip="Between two objects" />
+        <NumericUpDown Grid.Column="1" Value="{Binding Spacing}" Minimum="0" Maximum="500" Increment="1" FormatString="0.##" />
+        <TextBlock Grid.Row="1" Classes="muted" Text="Vary size (%)" VerticalAlignment="Center" />
+        <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding SizeVariation}" Minimum="0" Maximum="80" Increment="5" FormatString="0" />
+        <TextBlock Grid.Row="2" Classes="muted" Text="From road (m)" VerticalAlignment="Center" IsVisible="{Binding IsAlongRoads}" />
+        <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Setback}" Minimum="0" Maximum="200" Increment="1" FormatString="0.##" IsVisible="{Binding IsAlongRoads}" />
+      </Grid>
+      <StackPanel>
+        <CheckBox Content="Turn at random" IsChecked="{Binding RandomTurn}" IsVisible="{Binding !IsAlongRoads}" />
+        <CheckBox Content="Avoid obstacles" IsChecked="{Binding KeepClear}" ToolTip.Tip="Leave out places with roads, water or other objects" />
+      </StackPanel>
+      <TextBox PlaceholderText="Filter" Text="{Binding Filter}" />
+    </StackPanel>
+    <ScrollViewer>
+      <ItemsControl ItemsSource="{Binding Items}" Margin="8,0,12,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:FillItem">
+            <Grid ColumnDefinitions="*,Auto" MinHeight="30">
+              <CheckBox IsChecked="{Binding IsUsed}" ToolTip.Tip="{Binding Category}">
+                <StackPanel Orientation="Horizontal">
+                  <Border Width="14" Height="14" CornerRadius="4" Background="{Binding Swatch}" Margin="0,0,8,0" />
+                  <TextBlock Text="{Binding Name}" />
+                </StackPanel>
+              </CheckBox>
+              <NumericUpDown Grid.Column="1" Value="{Binding Share}" Minimum="1" Maximum="100" FormatString="0" IsVisible="{Binding IsUsed}" Width="44" MinWidth="0" ShowButtonSpinner="False" VerticalAlignment="Center" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                             ToolTip.Tip="Share of the mix: 3 comes up three times as often as 1" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

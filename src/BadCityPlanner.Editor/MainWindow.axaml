@@ -5,6 +5,7 @@
         xmlns:view="using:BadCityPlanner.Editor.Viewport"
         x:Class="BadCityPlanner.Editor.MainWindow"
         x:DataType="vm:MainViewModel"
+        x:Name="Root"
         Title="{Binding WindowTitle}"
         Width="1440" Height="900" MinWidth="900" MinHeight="560"
         Background="{StaticResource PanelBrush}">
@@ -96,6 +97,7 @@
         <Button DockPanel.Dock="Bottom" Content="Edit library…" Command="{Binding EditLibraryCommand}" IsVisible="{Binding UsesLibrary}" Margin="8,6,8,0"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Add your own types and models (Ctrl+L)" />
         <Panel>
+          <ed:FillPanel DataContext="{Binding Fill}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).IsFilling}" />
           <StackPanel IsVisible="{Binding IsShapingTerrain}">
             <ListBox ItemsSource="{x:Static vm:MainViewModel.TerrainModes}" SelectedItem="{Binding SelectedTerrainMode}">
               <ListBox.ItemTemplate>
@@ -164,6 +166,8 @@
               <ItemsControl x:Name="FieldList" ItemsSource="{Binding Inspector.Fields}" ItemTemplate="{StaticResource FieldRow}" />
               <Button Content="Level ground underneath" Command="{Binding Inspector.LevelGroundCommand}" IsVisible="{Binding Inspector.CanLevelGround}"
                       Margin="0,8,0,0" ToolTip.Tip="Fit the ground to the selected objects and roads (G)" />
+              <Button Content="Fill with objects…" Command="{Binding Inspector.FillAreaCommand}" IsVisible="{Binding Inspector.IsArea}"
+                      Margin="0,8,0,0" ToolTip.Tip="Use its outline with the fill tool" />
               <ed:PropertyListView DataContext="{Binding Inspector.Properties}" />
             </StackPanel>
           </ScrollViewer>

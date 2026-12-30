@@ -5,7 +5,7 @@ using BadCityPlanner.Core.Storage;
 
 namespace BadCityPlanner.Editor;
 
-public enum Tool { Select, Place, Road, Area, Terrain, Note }
+public enum Tool { Select, Place, Road, Area, Fill, Terrain, Note }
 public enum TerrainMode { Raise, Lower, Smooth, Flatten }
 
 /// <summary>
@@ -17,7 +17,11 @@ public sealed class EditorSession
     private readonly HashSet<string> _selection = [];
     private string? _fingerprint;
 
-    public EditorSession() => Open(new World(), null);
+    public EditorSession()
+    {
+        Fill = new FillTool(this);
+        Open(new World(), null);
+    }
 
     public World World { get; private set; } = null!;
     public EditHistory History { get; private set; } = null!;
@@ -27,6 +31,7 @@ public sealed class EditorSession
     public int WorldVersion { get; private set; }
 
     public Tool Tool { get; private set; }
+    public FillTool Fill { get; }
     public Library Library => World.Info.Library;
     // What is chosen is remembered by key, so that it survives changes to the library.
     public string PlaceKey { get; set; } = "";
@@ -81,6 +86,7 @@ public sealed class EditorSession
         Folder = folder;
         _fingerprint = folder is null ? null : WorldStore.Fingerprint(folder);
         _selection.Clear();
+        Fill.Stop();
         WorldVersion++;
         world.Changed += () =>
         {
@@ -128,7 +134,15 @@ public sealed class EditorSession
     {
         if (Tool == tool) return;
         Tool = tool;
+        Fill.Stop();
         NotifyChanged();
+    }
+
+    /// <summary>Fills an area that is there already, with the settings of the fill tool.</summary>
+    public void FillArea(Area area)
+    {
+        SetTool(Tool.Fill);
+        Fill.Start(area.Points);
     }
 
     public void DeleteSelection() => Edit("Delete", e => e.Delete(_selection));

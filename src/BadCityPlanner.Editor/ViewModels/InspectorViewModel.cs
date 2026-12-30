@@ -16,7 +16,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     private string _shape = "";
 
     [ObservableProperty] private string _title = "", _subtitle = "";
-    [ObservableProperty] private bool _canLevelGround;
+    [ObservableProperty] private bool _canLevelGround, _isArea;
 
     public InspectorViewModel(EditorSession session)
     {
@@ -52,6 +52,7 @@ public sealed partial class InspectorViewModel : ObservableObject
             else if (_session.Selection.Count == 0) BuildWorld();
         }
         Properties.Refresh(entity?.Id ?? "");
+        IsArea = entity is Area;
         CanLevelGround = _session.Selection.Any(new WorldEdit(_session.World).CanLevelUnder);
         (Title, Subtitle) = entity is not null ? (TypeName(entity), entity.Id)
             : _session.Selection.Count > 1 ? ($"{_session.Selection.Count} selected", "Move, rotate, duplicate or delete them together")
@@ -140,6 +141,12 @@ public sealed partial class InspectorViewModel : ObservableObject
         Fields.Add(Text<Note>(id, "Reply", n => n.Reply, (n, v) => n with { Reply = v }, multiline: true));
         Fields.Add(Text<Note>(id, "Author", n => n.Author, (n, v) => n with { Author = v }));
         Fields.Add(Text<Note>(id, "About (ID)", n => n.Target ?? "", (n, v) => n with { Target = v.Trim() is { Length: > 0 } t ? t : null }));
+    }
+
+    [RelayCommand]
+    private void FillArea()
+    {
+        if (Selected is Area area) _session.FillArea(area);
     }
 
     [RelayCommand] private void LevelGround() => _session.LevelUnderSelection();

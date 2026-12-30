@@ -26,7 +26,7 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Middle drag | Move the map |
 | Right drag | Turn the camera (3D) or move the map (2D) |
 | Tab | Switch between 2D and 3D |
-| V, B, R, A, T, N | Select, Place, Road, Area, Terrain, Note |
+| V, B, R, A, L, T, N | Select, Place, Road, Area, Fill, Terrain, Note |
 | Shift + click, drag over empty space | Select several things |
 | Q / E | Rotate by 15° |
 | F | Focus the selection |
@@ -59,6 +59,20 @@ Nothing in it is special, so change or delete what you do not need. Press **Libr
 Models must be binary glTF (`.glb`) with their textures inside and without Draco or meshopt compression. They
 stand on the middle of their base, wherever their origin is. The editor shows their colours and textures in simple
 lighting; exports contain the full materials.
+
+## Fill
+
+Draw an outline with the fill tool (L) and tick what to fill it with: any types from the library. The number next to
+a type is its share of the mix. To fill an area that you painted earlier, select it and press "Fill with objects…".
+
+- **Scattered** puts things anywhere, such as a forest or a field of rocks.
+- **In rows** follows the longest side of the outline, such as an orchard or a car park.
+- **Along roads** lines things up on both sides of the roads inside the outline, with their front to the road. The front
+  of a type is its north side. Many models look the other way: set "Turn model" to 180° for their type in the library.
+
+As long as the outline is visible you can change every setting, or press Shuffle for other places. Undo removes the
+whole fill at once. Afterwards everything in it is an ordinary object. "Avoid obstacles" keeps roads, water and other
+objects free. One fill places at most 5000 objects.
 
 ## Bridges and tunnels
 

@@ -308,10 +308,11 @@ public sealed class WorldViewport : Panel
                     });
                 RoadStart = position;
                 break;
-            case Tool.Area when clickCount > 1 || IsNear(_pointer, AreaPoints.Count > 2 ? Session.World.Ground.Drop(AreaPoints[0]) : null):
+            case Tool.Area or Tool.Fill when clickCount > 1 || IsNear(_pointer, AreaPoints.Count > 2 ? Session.World.Ground.Drop(AreaPoints[0]) : null):
                 FinishDrawing();
                 break;
-            case Tool.Area:
+            case Tool.Area or Tool.Fill:
+                if (AreaPoints.Count == 0) Session.Fill.Stop();
                 AreaPoints.Add(position.Flat());
                 break;
         }
@@ -350,6 +351,7 @@ public sealed class WorldViewport : Panel
             };
             Session.Edit("Draw area", e => e.Put(area));
         }
+        if (Session.Tool == Tool.Fill && AreaPoints.Count >= 3) Session.Fill.Start(AreaPoints);
         CancelDrawing();
     }
 
@@ -372,6 +374,7 @@ public sealed class WorldViewport : Panel
             case Key.B: Session.SetTool(Tool.Place); break;
             case Key.R: Session.SetTool(Tool.Road); break;
             case Key.A: Session.SetTool(Tool.Area); break;
+            case Key.L: Session.SetTool(Tool.Fill); break;
             case Key.T: Session.SetTool(Tool.Terrain); break;
             case Key.G: Session.LevelUnderSelection(); break;
             case Key.PageUp: ChangeHeight(1); break;
@@ -420,6 +423,11 @@ public sealed class WorldViewport : Panel
     private void PressEscape()
     {
         if (RoadStart is not null || AreaPoints.Count > 0) CancelDrawing();
+        else if (Session.Fill.CanAdjust)
+        {
+            Session.Fill.Stop();
+            Session.NotifyChanged();
+        }
         else if (Session.Tool != Tool.Select) Session.SetTool(Tool.Select);
         else Session.Select();
     }

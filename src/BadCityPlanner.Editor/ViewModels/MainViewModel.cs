@@ -78,19 +78,21 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private SurfaceItem[] _surfaces = [];
     [ObservableProperty] private string _notesTitle = "";
     [ObservableProperty] private NoteItem? _selectedNote;
-    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isShapingTerrain, _usesLibrary, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
+    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isFilling, _isShapingTerrain, _usesLibrary, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
 
     public MainViewModel(EditorSession session, IDialogs dialogs)
     {
         Session = session;
         _dialogs = dialogs;
         Inspector = new InspectorViewModel(session);
+        Fill = new FillViewModel(session);
         session.Changed += Refresh;
         Refresh();
     }
 
     public EditorSession Session { get; }
     public InspectorViewModel Inspector { get; }
+    public FillViewModel Fill { get; }
     public ObservableCollection<NoteItem> Notes { get; } = [];
 
     public static ToolItem[] Tools { get; } =
@@ -103,6 +105,8 @@ public sealed partial class MainViewModel : ObservableObject
             Geometry.Parse("M8,2 L2,22 L10.5,22 L11,17 L13,17 L13.5,22 L22,22 L16,2 L12.8,2 L12.9,6 L11.1,6 L11.2,2 Z M11.1,9 L12.9,9 L13,14 L11,14 Z")),
         new(Tool.Area, "Area", "A", "Click the corners. Click the first one again, or press Enter, to finish.",
             Geometry.Parse("M12,2 C12,2 4,11 4,15.5 C4,19.5 7.5,22 12,22 C16.5,22 20,19.5 20,15.5 C20,11 12,2 12,2 Z")),
+        new(Tool.Fill, "Fill", "L", "Click the corners of the outline to fill. Click the first one again, or press Enter, to finish. Esc keeps the result.",
+            Geometry.Parse("M4,2 A3,3 0 1 1 3.9,2 Z M12,5 A3,3 0 1 1 11.9,5 Z M20,2 A3,3 0 1 1 19.9,2 Z M7,12 A3,3 0 1 1 6.9,12 Z M17,11 A3,3 0 1 1 16.9,11 Z M12,17 A3,3 0 1 1 11.9,17 Z")),
         new(Tool.Terrain, "Terrain", "T", "Hold to shape the ground. Shift swaps raise and lower, [ and ] change the brush size.",
             Geometry.Parse("M1,21 L9,6 L13,13 L16,9 L23,21 Z")),
         new(Tool.Note, "Note", "N", "Click anything, or any spot, to pin a note there.",
@@ -170,7 +174,15 @@ public sealed partial class MainViewModel : ObservableObject
         get => Session.BrushStrength;
         set { Session.BrushStrength = (float)value; OnPropertyChanged(); }
     }
-    public bool LevelGround { get => Session.LevelGround; set => Session.LevelGround = value; }
+    public bool LevelGround
+    {
+        get => Session.LevelGround;
+        set
+        {
+            Session.LevelGround = value;
+            Session.Fill.Update();
+        }
+    }
     public bool SnapToGrid { get => Session.SnapToGrid; set => Session.SnapToGrid = value; }
     public float GridSize { get => Session.GridSize; set => Session.GridSize = value; }
 
@@ -189,13 +201,14 @@ public sealed partial class MainViewModel : ObservableObject
         IsPlacing = Session.Tool == Tool.Place;
         IsDrawingRoad = Session.Tool == Tool.Road;
         IsDrawingArea = Session.Tool == Tool.Area;
+        IsFilling = Session.Tool == Tool.Fill;
         IsShapingTerrain = Session.Tool == Tool.Terrain;
-        UsesLibrary = IsPlacing || IsDrawingRoad || IsDrawingArea;
+        UsesLibrary = IsPlacing || IsDrawingRoad || IsDrawingArea || IsFilling;
         if (!ReferenceEquals(_shownLibrary, Session.Library)) ShowLibrary();
         IsBuildingBridge = Session.RoadStructure == RoadStructure.Bridge;
         IsBuildingTunnel = Session.RoadStructure == RoadStructure.Tunnel;
         IsBuildingRaised = IsBuildingBridge || IsBuildingTunnel;
-        CanLevelNew = IsPlacing || IsDrawingRoad && !IsBuildingRaised;
+        CanLevelNew = IsPlacing || IsDrawingRoad && !IsBuildingRaised || IsFilling;
         OnPropertyChanged(nameof(PointHeight));
         OnPropertyChanged(nameof(BrushRadius));
         Hint = SelectedTool!.Hint;
