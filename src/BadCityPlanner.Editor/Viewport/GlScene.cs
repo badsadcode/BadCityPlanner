@@ -12,17 +12,18 @@ namespace BadCityPlanner.Editor.Viewport;
 public sealed class GlScene : OpenGlControlBase
 {
     private GL _gl = null!;
-    private uint _emptyVao, _flatVao, _flatBuffer, _solidVao, _solidBuffer, _instanceBuffer;
+    private uint _emptyVao, _solidVao, _solidBuffer, _instanceBuffer;
     private uint _skyProgram, _copyProgram, _flatProgram, _solidProgram;
     private uint _sampledFrame, _colorBuffer, _depthBuffer, _resolvedFrame, _resolvedTexture;
     private PixelSize _frameSize;
-    private int _flatCount;
+    private FlatBuffer _flat = null!;
     private readonly Dictionary<SolidMesh, (int First, uint Count)> _meshRanges = [];
     private readonly Dictionary<SolidMesh, (int First, uint Count)> _instanceRanges = [];
     private SceneGeometry? _pendingGeometry, _geometry;
 
     public Camera Camera { get; set; } = new();
     public bool ShowGrid { get; set; } = true;
+    public bool ShowContours { get; set; }
 
     /// <summary>False until the first frame. Avalonia only logs when it cannot start OpenGL.</summary>
     public bool HasRendered { get; private set; }
@@ -45,7 +46,7 @@ public sealed class GlScene : OpenGlControlBase
         _solidProgram = Compile(header, Shaders.SolidVertex, Shaders.SolidFragment);
 
         _emptyVao = _gl.GenVertexArray();
-        CreateFlatLayout();
+        _flat = new FlatBuffer(_gl);
         CreateSolidLayout();
         // The context may have been lost and recreated, so upload what we last had.
         _pendingGeometry = _geometry;
@@ -55,8 +56,9 @@ public sealed class GlScene : OpenGlControlBase
     protected override void OnOpenGlDeinit(GlInterface glInterface)
     {
         DeleteFrame();
-        foreach (var buffer in new[] { _flatBuffer, _solidBuffer, _instanceBuffer }) _gl.DeleteBuffer(buffer);
-        foreach (var vao in new[] { _emptyVao, _flatVao, _solidVao }) _gl.DeleteVertexArray(vao);
+        foreach (var buffer in new[] { _solidBuffer, _instanceBuffer }) _gl.DeleteBuffer(buffer);
+        foreach (var vao in new[] { _emptyVao, _solidVao }) _gl.DeleteVertexArray(vao);
+        _flat.Delete();
         foreach (var program in new[] { _skyProgram, _copyProgram, _flatProgram, _solidProgram }) _gl.DeleteProgram(program);
     }
 
@@ -82,11 +84,13 @@ public sealed class GlScene : OpenGlControlBase
 
         UseWorldProgram(_flatProgram);
         _gl.Uniform1(Location(_flatProgram, "uGridOpacity"), ShowGrid ? 0.22f : 0);
-        _gl.BindVertexArray(_flatVao);
-        _gl.DrawArrays(PrimitiveType.Triangles, 0, (uint)_flatCount);
+        _gl.Uniform1(Location(_flatProgram, "uContourStep"), ShowContours ? 5f : 0);
+        _flat.Bind();
+        _gl.DepthFunc(DepthFunction.Lequal);
+        _gl.PolygonOffset(-1.5f, -16);
+        foreach (var batch in _flat.Batches) DrawFlat(batch);
 
         _gl.Enable(EnableCap.DepthTest);
-        _gl.DepthFunc(DepthFunction.Lequal);
         UseWorldProgram(_solidProgram);
         DrawSolids();
         _gl.Disable(EnableCap.DepthTest);
@@ -103,6 +107,29 @@ public sealed class GlScene : OpenGlControlBase
         _gl.BindTexture(TextureTarget.Texture2D, 0);
         _gl.BindVertexArray(0);
         _gl.UseProgram(0);
+    }
+
+    /// <summary>
+    /// Paint lies exactly on the ground, so it is pulled slightly towards the camera to win from it,
+    /// and leaves the depth alone so that the next coat of paint wins again.
+    /// </summary>
+    private void DrawFlat(FlatBatch batch)
+    {
+        var (pass, first, count) = batch;
+        if (pass == FlatPass.Backdrop) _gl.Disable(EnableCap.DepthTest);
+        else _gl.Enable(EnableCap.DepthTest);
+        var onTop = pass is FlatPass.Paint or FlatPass.Water;
+        if (onTop) _gl.Enable(EnableCap.PolygonOffsetFill);
+        _gl.DepthMask(!onTop);
+        _gl.DrawArrays(PrimitiveType.Triangles, first, (uint)count);
+        _gl.Disable(EnableCap.PolygonOffsetFill);
+        _gl.DepthMask(true);
+        if (pass != FlatPass.Water) return;
+
+        // Now only the depth, at its true height: this hides the bottom, but not islands painted on the surface.
+        _gl.ColorMask(false, false, false, false);
+        _gl.DrawArrays(PrimitiveType.Triangles, first, (uint)count);
+        _gl.ColorMask(true, true, true, true);
     }
 
     private void DrawFullscreen(uint program, Action setUniforms)
@@ -142,8 +169,7 @@ public sealed class GlScene : OpenGlControlBase
 
     private void Upload(SceneGeometry geometry)
     {
-        _flatCount = geometry.Flat.Count;
-        Fill(_flatBuffer, geometry.Flat);
+        _flat.Update(geometry.Flat);
         var instances = new List<SolidInstance>();
         foreach (var (mesh, list) in geometry.Solids)
         {
@@ -157,18 +183,6 @@ public sealed class GlScene : OpenGlControlBase
     {
         _gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
         _gl.BufferData<T>(BufferTargetARB.ArrayBuffer, CollectionsMarshal.AsSpan(data), BufferUsageARB.DynamicDraw);
-    }
-
-    private unsafe void CreateFlatLayout()
-    {
-        _flatVao = _gl.GenVertexArray();
-        _flatBuffer = _gl.GenBuffer();
-        _gl.BindVertexArray(_flatVao);
-        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _flatBuffer);
-        _gl.EnableVertexAttribArray(0);
-        _gl.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, (uint)sizeof(FlatVertex), (void*)0);
-        _gl.EnableVertexAttribArray(1);
-        _gl.VertexAttribPointer(1, 4, VertexAttribPointerType.Float, false, (uint)sizeof(FlatVertex), (void*)sizeof(Vector3));
     }
 
     private unsafe void CreateSolidLayout()

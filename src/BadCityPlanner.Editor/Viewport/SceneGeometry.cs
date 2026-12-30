@@ -20,28 +20,64 @@ public readonly record struct SolidInstance(Matrix4x4 Transform, Vector4 Color);
 public static class FlatStyle { public const float Paint = 0, Ground = 1, Water = 2; }
 public static class SolidStyle { public const float Plain = 0, Windows = 1, Glow = 2; }
 
+/// <summary>How a run of flat triangles gets along with what is already on screen.</summary>
+public enum FlatPass
+{
+    /// <summary>Behind everything. Hides hairline gaps where big triangles meet small ones.</summary>
+    Backdrop,
+    /// <summary>The ground itself.</summary>
+    Terrain,
+    /// <summary>Lies on the ground; later paint covers earlier paint.</summary>
+    Paint,
+    /// <summary>Like paint, but also hides everything below its surface.</summary>
+    Water
+}
+
 /// <summary>
-/// Turns the world into triangles. The flat list is in painting order: everything on the ground is
-/// drawn back to front without a depth test, so roads and areas never flicker against each other.
+/// Triangles that never change. The same object coming back in the next scene tells the renderer
+/// that it already has them.
 /// </summary>
+public sealed class FlatPiece(FlatVertex[] vertices)
+{
+    public FlatVertex[] Vertices { get; } = vertices;
+}
+
+/// <summary>Triangles ready for the renderer. Flat pieces are in drawing order.</summary>
 public sealed class SceneGeometry
+{
+    public List<(FlatPass Pass, FlatPiece Piece)> Flat { get; } = [];
+    public Dictionary<SolidMesh, List<SolidInstance>> Solids { get; } =
+        Enum.GetValues<SolidMesh>().ToDictionary(m => m, _ => new List<SolidInstance>());
+}
+
+/// <summary>
+/// Turns the world into triangles. Draping paint over hills is the expensive part, so finished
+/// pieces are kept and reused until the piece itself or the ground below it changes.
+/// </summary>
+public sealed class SceneBuilder
 {
     private const float BaseExtent = 40000;
     private static readonly Vector3 SidewalkColor = new(0.66f, 0.65f, 0.66f), AsphaltColor = new(0.21f, 0.21f, 0.25f),
         DirtColor = new(0.55f, 0.43f, 0.31f), WhiteLine = new(0.85f, 0.85f, 0.85f), YellowLine = new(0.93f, 0.72f, 0.25f);
+    private static readonly Vector3 SunDirection = Vector3.Normalize(new(0.45f, 0.75f, 0.35f));
 
-    public List<FlatVertex> Flat { get; } = [];
-    public Dictionary<SolidMesh, List<SolidInstance>> Solids { get; } =
-        Enum.GetValues<SolidMesh>().ToDictionary(m => m, _ => new List<SolidInstance>());
+    private Dictionary<object, (List<TerrainTile> Tiles, FlatPiece Piece)> _pieces = [], _previousPieces = [];
+    private SceneGeometry _scene = new();
+    private Ground _ground = new([]);
 
-    public static SceneGeometry Build(World world)
+    public SceneGeometry Build(World world)
     {
-        var scene = new SceneGeometry();
-        scene.AddBase(world.Info.BaseSurface);
-        foreach (var area in world.All<Area>().OrderBy(a => a.Layer).ThenBy(a => a.Id, StringComparer.Ordinal)) scene.AddArea(area);
-        scene.AddRoads(world);
-        foreach (var obj in world.All<WorldObject>()) scene.AddObject(obj);
-        return scene;
+        _scene = new SceneGeometry();
+        _ground = world.Ground;
+        // Pieces that are not asked for in this round are dropped after it.
+        (_previousPieces, _pieces) = (_pieces, []);
+
+        AddTerrain(world.Info.BaseSurface);
+        foreach (var area in world.All<Area>().OrderBy(a => a.Layer).ThenBy(a => a.Id, StringComparer.Ordinal)) AddArea(area);
+        AddRoads(world);
+        foreach (var obj in world.All<WorldObject>()) AddObject(obj);
+        _previousPieces = [];
+        return _scene;
     }
 
     public static Vector3 ColorOf(GroundSurface surface) => surface switch
@@ -53,121 +89,265 @@ public sealed class SceneGeometry
         _ => new(0.13f, 0.52f, 0.66f)
     };
 
-    private static float StyleOf(GroundSurface surface) => surface == GroundSurface.Water ? FlatStyle.Water : FlatStyle.Ground;
+    // ---- Pieces ----
 
-    private void AddBase(GroundSurface surface)
+    /// <param name="key">Everything the piece depends on, apart from the ground.</param>
+    /// <param name="pass">When to draw it.</param>
+    /// <param name="tiles">The ground it depends on.</param>
+    /// <param name="build">Makes the triangles when there is no usable old piece.</param>
+    private void AddPiece(object key, FlatPass pass, List<TerrainTile> tiles, Func<IEnumerable<FlatVertex>> build)
     {
-        const float e = BaseExtent;
-        AddQuad(new(-e, 0, -e), new(e, 0, -e), new(e, 0, e), new(-e, 0, e), ColorOf(surface), StyleOf(surface));
+        if (!_pieces.TryGetValue(key, out var known) &&
+            !(_previousPieces.TryGetValue(key, out known) && SameTiles(known.Tiles, tiles)))
+            known = (tiles, new FlatPiece([.. build()]));
+        _pieces[key] = known;
+        if (known.Piece.Vertices.Length > 0) _scene.Flat.Add((pass, known.Piece));
+    }
+
+    private static bool SameTiles(List<TerrainTile> a, List<TerrainTile> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+            if (!ReferenceEquals(a[i], b[i])) return false;
+        return true;
+    }
+
+    private void Append(FlatPass pass, FlatVertex[] vertices) => _scene.Flat.Add((pass, new FlatPiece(vertices)));
+
+    /// <summary>Lays triangles, given as X/Z corners between min and max, on the ground.</summary>
+    private void AddPaint(object key, Vector2 min, Vector2 max, Vector3 color, float style, Func<List<Vector2>> build)
+    {
+        AddPiece(key, FlatPass.Paint, _ground.TilesUnder(min, max), () =>
+        {
+            var triangles = build();
+            var draped = new List<Vector2>();
+            for (var i = 0; i < triangles.Count; i += 3) Drape.Triangle(_ground, triangles[i], triangles[i + 1], triangles[i + 2], draped);
+            return draped.Select(p => OnGround(p, color, style));
+        });
+    }
+
+    private FlatVertex OnGround(Vector2 p, Vector3 color, float style) =>
+        new(_ground.Drop(p), new(color * Shade(_ground.Normal(p)), style));
+
+    /// <summary>Brightness of a slope, where level ground is exactly 1.</summary>
+    private static float Shade(Vector3 normal) => 0.45f + 0.55f * Math.Max(0, Vector3.Dot(normal, SunDirection)) / SunDirection.Y;
+
+    // ---- Ground ----
+
+    private void AddTerrain(GroundSurface baseSurface)
+    {
+        // Under a sea the ground is sand, which shows wherever it is raised above the water.
+        var color = ColorOf(baseSurface == GroundSurface.Water ? GroundSurface.Sand : baseSurface);
+        const float e = BaseExtent, size = TerrainTile.Metres;
+        Append(FlatPass.Backdrop, Level(new(-e), new(e), 0, color, FlatStyle.Ground));
+
+        var shaped = _ground.ShapedTiles();
+        if (shaped.Count == 0) Append(FlatPass.Terrain, Level(new(-e), new(e), 0, color, FlatStyle.Ground));
+        else
+        {
+            int west = shaped.Min(t => t.X), east = shaped.Max(t => t.X) + 1, north = shaped.Min(t => t.Z), south = shaped.Max(t => t.Z) + 1;
+            Append(FlatPass.Terrain,
+            [
+                .. Level(new(-e, -e), new(e, north * size), 0, color, FlatStyle.Ground),
+                .. Level(new(-e, south * size), new(e, e), 0, color, FlatStyle.Ground),
+                .. Level(new(-e, north * size), new(west * size, south * size), 0, color, FlatStyle.Ground),
+                .. Level(new(east * size, north * size), new(e, south * size), 0, color, FlatStyle.Ground)
+            ]);
+            for (var z = north; z < south; z++)
+                for (var x = west; x < east; x++)
+                {
+                    Vector2 min = new Vector2(x, z) * size, max = min + new Vector2(size);
+                    if (!shaped.Contains((x, z))) Append(FlatPass.Terrain, Level(min, max, 0, color, FlatStyle.Ground));
+                    else AddPiece(("terrain", min, color), FlatPass.Terrain, _ground.TilesUnder(min, max), () => TerrainCells(min, color));
+                }
+        }
+        if (baseSurface == GroundSurface.Water)
+            Append(FlatPass.Water, Level(new(-e), new(e), 0, ColorOf(GroundSurface.Water), FlatStyle.Water));
+    }
+
+    private IEnumerable<FlatVertex> TerrainCells(Vector2 min, Vector3 color)
+    {
+        const int cell = TerrainTile.CellSize, side = TerrainTile.Points + 1;
+        var corners = new FlatVertex[side * side];
+        for (var z = 0; z < side; z++)
+            for (var x = 0; x < side; x++) corners[z * side + x] = OnGround(min + new Vector2(x, z) * cell, color, FlatStyle.Ground);
+        for (var z = 0; z < side - 1; z++)
+            for (var x = 0; x < side - 1; x++)
+            {
+                var i = z * side + x;
+                foreach (var corner in new[] { i, i + 1, i + side + 1, i, i + side + 1, i + side }) yield return corners[corner];
+            }
+    }
+
+    private static FlatVertex[] Level(Vector2 min, Vector2 max, float height, Vector3 color, float style)
+    {
+        var paint = new Vector4(color, style);
+        FlatVertex a = new(min.Lift(height), paint), b = new(new(max.X, height, min.Y), paint),
+            c = new(max.Lift(height), paint), d = new(new(min.X, height, max.Y), paint);
+        return [a, b, c, a, c, d];
     }
 
     private void AddArea(Area area)
     {
-        foreach (var i in Polygon.Triangulate(area.Points))
-            Flat.Add(new(area.Points[i].Lift(), new(ColorOf(area.Surface), StyleOf(area.Surface))));
+        var color = ColorOf(area.Surface);
+        Vector2 min = area.Points.Aggregate(Vector2.Min), max = area.Points.Aggregate(Vector2.Max);
+        // Level things do not depend on the ground at all.
+        if (area.Surface == GroundSurface.Water)
+            AddPiece(area, FlatPass.Water, [],
+                () => Triangles().Select(p => new FlatVertex(p.Lift(area.WaterLevel), new(color, FlatStyle.Water))));
+        else if (_ground.TilesUnder(min, max).Count == 0) AddPaint(area, min, max, color, FlatStyle.Ground, Triangles);
+        else
+        {
+            // One piece per terrain tile: shaping a hill should not redo a whole island.
+            const float size = TerrainTile.Metres;
+            var all = new Lazy<List<Vector2>>(Triangles);
+            for (var z = MathF.Floor(min.Y / size); z * size < max.Y; z++)
+                for (var x = MathF.Floor(min.X / size); x * size < max.X; x++)
+                {
+                    Vector2 corner = new Vector2(x, z) * size, opposite = corner + new Vector2(size);
+                    AddPaint((area, corner), corner, opposite, color, FlatStyle.Ground, () =>
+                    {
+                        var inside = new List<Vector2>();
+                        for (var i = 0; i < all.Value.Count; i += 3)
+                            Drape.Clip(all.Value[i], all.Value[i + 1], all.Value[i + 2], corner, opposite, inside);
+                        return inside;
+                    });
+                }
+        }
+
+        List<Vector2> Triangles() => [.. Polygon.Triangulate(area.Points).Select(i => area.Points[i])];
     }
+
+    // ---- Roads ----
 
     private void AddRoads(World world)
     {
-        var roads = world.All<Road>().Select(r => (Road: r, Line: world.CurveOf(r).Sample())).ToList();
+        var roads = world.All<Road>().Select(r => (Road: r, Curve: world.CurveOf(r))).ToList();
         var ends = roads.SelectMany(r => new[] { (Node: r.Road.StartNode, r.Road), (Node: r.Road.EndNode, r.Road) })
             .ToLookup(x => x.Node, x => x.Road);
 
         // All pavements first, then all asphalt on top: the asphalt cuts the junctions open by itself.
-        foreach (var (road, line) in roads)
-            if (road.SidewalkWidth > 0) AddRibbon(line, 0, road.GetWidth() / 2 + road.SidewalkWidth, SidewalkColor);
+        foreach (var (road, curve) in roads)
+            if (road.SidewalkWidth > 0) AddRibbon(curve, road.GetWidth() / 2 + road.SidewalkWidth, SidewalkColor);
         foreach (var node in ends)
             if (node.Any(r => r.SidewalkWidth > 0))
-                AddDisc(world.Get<RoadNode>(node.Key).Position,
+                AddDisc(world.Get<RoadNode>(node.Key).Position.Flat(),
                     node.Where(r => r.SidewalkWidth > 0).Max(r => r.GetWidth() / 2 + r.SidewalkWidth), SidewalkColor);
 
         foreach (var surface in new[] { RoadSurface.Dirt, RoadSurface.Asphalt })
         {
             var color = surface == RoadSurface.Dirt ? DirtColor : AsphaltColor;
-            foreach (var (road, line) in roads)
-                if (road.Surface == surface) AddRibbon(line, 0, road.GetWidth() / 2, color);
+            foreach (var (road, curve) in roads)
+                if (road.Surface == surface) AddRibbon(curve, road.GetWidth() / 2, color);
             foreach (var node in ends)
                 if (node.Any(r => r.Surface == surface))
-                    AddDisc(world.Get<RoadNode>(node.Key).Position, node.Where(r => r.Surface == surface).Max(r => r.GetWidth() / 2), color);
+                    AddDisc(world.Get<RoadNode>(node.Key).Position.Flat(),
+                        node.Where(r => r.Surface == surface).Max(r => r.GetWidth() / 2), color);
         }
 
-        foreach (var (road, line) in roads)
+        foreach (var (road, curve) in roads)
             if (road.Surface == RoadSurface.Asphalt)
-                AddLaneLines(road, line, JunctionRadius(road.StartNode), JunctionRadius(road.EndNode));
+                AddLaneLines(road, curve, JunctionRadius(road.StartNode), JunctionRadius(road.EndNode));
 
         float JunctionRadius(string node) =>
             ends[node].Count() < 3 ? 0 : ends[node].Max(r => r.GetWidth() / 2 + r.SidewalkWidth) + 1;
     }
 
-    private void AddLaneLines(Road road, Vector3[] line, float trimStart, float trimEnd)
+    private void AddLaneLines(Road road, RoadCurve curve, float trimStart, float trimEnd)
     {
-        for (var i = 1; i < road.Lanes; i++)
-        {
-            var isCentre = !road.OneWay && i * 2 == road.Lanes;
-            var offset = (i - road.Lanes / 2f) * road.LaneWidth;
-            var dash = isCentre && road.Lanes > 2 ? float.MaxValue : 3f;
-            AddDashes(line, offset, dash, 5, trimStart, trimEnd, isCentre ? YellowLine : WhiteLine);
-        }
+        var (min, max) = Bounds(curve, road.GetWidth() / 2);
+        foreach (var centre in new[] { false, true })
+            AddPaint(("lines", centre, curve, road, trimStart, trimEnd), min, max, centre ? YellowLine : WhiteLine, FlatStyle.Paint, () =>
+            {
+                var line = FlatLine(curve);
+                var triangles = new List<Vector2>();
+                for (var i = 1; i < road.Lanes; i++)
+                {
+                    if (centre != (!road.OneWay && i * 2 == road.Lanes)) continue;
+                    var offset = (i - road.Lanes / 2f) * road.LaneWidth;
+                    var dash = centre && road.Lanes > 2 ? float.MaxValue : 3f;
+                    Dashes(line, offset, dash, 5, trimStart, trimEnd, triangles);
+                }
+                return triangles;
+            });
     }
 
-    private void AddDashes(Vector3[] line, float offset, float dash, float gap, float trimStart, float trimEnd, Vector3 color)
+    /// <summary>A curve never leaves the box around its four control points.</summary>
+    private static (Vector2 Min, Vector2 Max) Bounds(RoadCurve curve, float margin)
+    {
+        Vector2[] points = [curve.P0.Flat(), curve.P1.Flat(), curve.P2.Flat(), curve.P3.Flat()];
+        return (points.Aggregate(Vector2.Min) - new Vector2(margin), points.Aggregate(Vector2.Max) + new Vector2(margin));
+    }
+
+    private static void Dashes(Vector2[] line, float offset, float dash, float gap, float trimStart, float trimEnd, List<Vector2> output)
     {
         var lengths = new float[line.Length];
-        for (var i = 1; i < line.Length; i++) lengths[i] = lengths[i - 1] + Vector3.Distance(line[i - 1], line[i]);
+        for (var i = 1; i < line.Length; i++) lengths[i] = lengths[i - 1] + Vector2.Distance(line[i - 1], line[i]);
         var end = lengths[^1] - trimEnd;
         for (var start = trimStart; start < end; start += dash + gap)
         {
             var stop = Math.Min(start + dash, end);
-            var piece = new List<Vector3> { At(start) };
+            var piece = new List<Vector2> { At(start) };
             for (var i = 0; i < line.Length; i++)
                 if (lengths[i] > start && lengths[i] < stop) piece.Add(line[i]);
             piece.Add(At(stop));
-            AddRibbon([.. piece], offset, 0.09f, color);
+            Ribbon([.. piece], offset, 0.09f, output);
         }
 
-        Vector3 At(float distance)
+        Vector2 At(float distance)
         {
             var i = 1;
             while (i < line.Length - 1 && lengths[i] < distance) i++;
             var length = lengths[i] - lengths[i - 1];
-            return length <= 0 ? line[i] : Vector3.Lerp(line[i - 1], line[i], (distance - lengths[i - 1]) / length);
+            return length <= 0 ? line[i] : Vector2.Lerp(line[i - 1], line[i], (distance - lengths[i - 1]) / length);
         }
     }
 
-    private void AddRibbon(Vector3[] line, float offset, float halfWidth, Vector3 color)
+    private static Vector2[] FlatLine(RoadCurve curve) => [.. curve.Sample().Select(p => p.Flat())];
+
+    private void AddRibbon(RoadCurve curve, float halfWidth, Vector3 color)
     {
-        Vector3 previousLeft = default, previousRight = default;
+        var (min, max) = Bounds(curve, halfWidth);
+        AddPaint(("ribbon", curve, halfWidth, color), min, max, color, FlatStyle.Paint, () =>
+        {
+            var triangles = new List<Vector2>();
+            Ribbon(FlatLine(curve), 0, halfWidth, triangles);
+            return triangles;
+        });
+    }
+
+    private static void Ribbon(Vector2[] line, float offset, float halfWidth, List<Vector2> output)
+    {
+        Vector2 previousLeft = default, previousRight = default;
         for (var i = 0; i < line.Length; i++)
         {
             var along = line[Math.Min(i + 1, line.Length - 1)] - line[Math.Max(i - 1, 0)];
-            if (along.LengthSquared() < 1e-8f) along = Vector3.UnitX;
-            var side = Vector3.Normalize(new(-along.Z, 0, along.X));
-            Vector3 left = line[i] + side * (offset - halfWidth), right = line[i] + side * (offset + halfWidth);
-            if (i > 0) AddQuad(previousLeft, left, right, previousRight, color, FlatStyle.Paint);
+            if (along.LengthSquared() < 1e-8f) along = Vector2.UnitX;
+            var side = Vector2.Normalize(new(-along.Y, along.X));
+            Vector2 left = line[i] + side * (offset - halfWidth), right = line[i] + side * (offset + halfWidth);
+            if (i > 0) output.AddRange([previousLeft, left, right, previousLeft, right, previousRight]);
             (previousLeft, previousRight) = (left, right);
         }
     }
 
-    private void AddDisc(Vector3 center, float radius, Vector3 color)
+    private void AddDisc(Vector2 center, float radius, Vector3 color)
     {
         const int steps = 32;
-        var paint = new Vector4(color, FlatStyle.Paint);
-        for (var i = 0; i < steps; i++)
+        AddPaint(("disc", center, radius, color), center - new Vector2(radius), center + new Vector2(radius), color, FlatStyle.Paint, () =>
         {
-            Flat.Add(new(center, paint));
-            Flat.Add(new(OnCircle(i), paint));
-            Flat.Add(new(OnCircle(i + 1), paint));
+            var triangles = new List<Vector2>();
+            for (var i = 0; i < steps; i++) triangles.AddRange([center, OnCircle(i), OnCircle(i + 1)]);
+            return triangles;
+        });
+
+        Vector2 OnCircle(int i)
+        {
+            var (sin, cos) = MathF.SinCos(i * MathF.Tau / steps);
+            return center + new Vector2(cos, sin) * radius;
         }
-
-        Vector3 OnCircle(int i) =>
-            center + new Vector3(MathF.Cos(i * MathF.Tau / steps), 0, MathF.Sin(i * MathF.Tau / steps)) * radius;
     }
 
-    private void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 color, float style)
-    {
-        var paint = new Vector4(color, style);
-        Flat.AddRange([new(a, paint), new(b, paint), new(c, paint), new(a, paint), new(c, paint), new(d, paint)]);
-    }
+    // ---- Objects ----
 
     private void AddObject(WorldObject obj)
     {
@@ -198,7 +378,7 @@ public sealed class SceneGeometry
                     var turn = Matrix4x4.CreateRotationY(i * MathF.Tau / 7);
                     var leaf = Matrix4x4.CreateScale(0.5f, 0.035f, 0.13f) * Matrix4x4.CreateTranslation(0.25f, 0, 0) *
                                Matrix4x4.CreateRotationZ(-0.3f) * turn * Matrix4x4.CreateTranslation(0, 0.9f, 0);
-                    Solids[SolidMesh.Sphere].Add(new(leaf * Matrix4x4.CreateScale(obj.Size) * placement, new(color, SolidStyle.Plain)));
+                    _scene.Solids[SolidMesh.Sphere].Add(new(leaf * Matrix4x4.CreateScale(obj.Size) * placement, new(color, SolidStyle.Plain)));
                 }
                 break;
             case ObjectShape.Bush or ObjectShape.Rock:
@@ -219,7 +399,7 @@ public sealed class SceneGeometry
         }
 
         void Part(SolidMesh mesh, Vector3 at, Vector3 size, Vector3 rgb, float style = SolidStyle.Plain) =>
-            Solids[mesh].Add(new(
+            _scene.Solids[mesh].Add(new(
                 Matrix4x4.CreateScale(size * obj.Size) * Matrix4x4.CreateTranslation(at * obj.Size) * placement, new(rgb, style)));
     }
 }

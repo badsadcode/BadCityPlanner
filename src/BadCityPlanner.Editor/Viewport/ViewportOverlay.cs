@@ -43,16 +43,18 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
             case WorldObject obj:
                 DrawBox(context, SelectionPen, obj);
                 if (obj.Properties.GetValueOrDefault("radius") is NumberValue { Value: > 0 } radius)
-                    DrawLine(context, RangePen, Circle(obj.Position, (float)radius.Value));
+                    DrawOnGround(context, RangePen, Circle(obj.Position, (float)radius.Value));
                 break;
             case Road road:
                 var line = Session.World.CurveOf(road).Sample();
                 var half = road.GetWidth() / 2;
-                DrawLine(context, SelectionPen, Side(line, half));
-                DrawLine(context, SelectionPen, Side(line, -half));
+                DrawOnGround(context, SelectionPen, Side(line, half));
+                DrawOnGround(context, SelectionPen, Side(line, -half));
                 break;
             case Area area:
-                DrawLine(context, SelectionPen, [.. area.Points.Append(area.Points[0]).Select(p => p.Lift())]);
+                Vector3[] outline = [.. area.Points.Append(area.Points[0]).Select(p => p.Lift(area.WaterLevel))];
+                if (area.Surface == GroundSurface.Water) DrawLine(context, SelectionPen, outline);
+                else DrawOnGround(context, SelectionPen, outline);
                 break;
         }
     }
@@ -81,16 +83,21 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
                 break;
             case Tool.Road:
                 var half = Session.RoadStyle.GetWidth() / 2;
-                DrawLine(context, PreviewPen, Circle(cursor, half));
+                DrawOnGround(context, PreviewPen, Circle(cursor, half));
                 if (view.RoadStart is not { } start || Vector3.Distance(start, cursor) < 0.01f) break;
-                DrawLine(context, PreviewPen, Side([start, cursor], half));
-                DrawLine(context, PreviewPen, Side([start, cursor], -half));
+                DrawOnGround(context, PreviewPen, Side([start, cursor], half));
+                DrawOnGround(context, PreviewPen, Side([start, cursor], -half));
                 DrawLabel(context, cursor, $"{Vector3.Distance(start, cursor):0} m");
                 break;
+            case Tool.Terrain:
+                DrawOnGround(context, SelectionPen, Circle(cursor, Session.BrushRadius));
+                DrawOnGround(context, ThinPen, Circle(cursor, Session.BrushRadius / 2));
+                DrawLabel(context, cursor, $"{cursor.Y:0.0} m high");
+                break;
             case Tool.Area:
-                DrawLine(context, PreviewPen, [.. view.AreaPoints.Select(p => p.Lift()), cursor]);
+                DrawOnGround(context, PreviewPen, [.. view.AreaPoints.Select(p => p.Lift()), cursor]);
                 foreach (var point in view.AreaPoints)
-                    if (Camera.Project(point.Lift()) is { } corner)
+                    if (Camera.Project(Session.World.Ground.Drop(point)) is { } corner)
                         context.DrawRectangle(Light, SelectionPen, new Rect(corner.X - 4, corner.Y - 4, 8, 8));
                 break;
         }
@@ -140,6 +147,21 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
     {
         for (var i = 1; i < points.Count; i++)
             if (Camera.Project(points[i - 1]) is { } a && Camera.Project(points[i]) is { } b) context.DrawLine(pen, a, b);
+    }
+
+    /// <summary>Lets a line follow the hills, by adding points wherever it could bend.</summary>
+    private void DrawOnGround(DrawingContext context, IPen pen, IReadOnlyList<Vector3> points)
+    {
+        var ground = Session.World.Ground;
+        var result = new List<Vector3> { ground.Drop(points[0]) };
+        for (var i = 1; i < points.Count; i++)
+        {
+            Vector2 from = points[i - 1].Flat(), to = points[i].Flat();
+            var steps = ground.TilesUnder(Vector2.Min(from, to), Vector2.Max(from, to)).Count == 0 ? 1
+                : Math.Max(1, (int)(Vector2.Distance(from, to) / TerrainTile.CellSize));
+            for (var step = 1; step <= steps; step++) result.Add(ground.Drop(Vector2.Lerp(from, to, step / (float)steps)));
+        }
+        DrawLine(context, pen, result);
     }
 
     private static Vector3[] Circle(Vector3 center, float radius) => [.. Enumerable.Range(0, 49).Select(i =>

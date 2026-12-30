@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,10 +16,12 @@ public sealed class WorldViewport : Panel
 {
     private const double DragThreshold = 4, HandleRadius = 9;
     private const float RotateStep = 15;
+    public const float MinBrushRadius = 5, MaxBrushRadius = 200;
 
     private readonly GlScene _scene = new();
     private readonly ViewportOverlay _overlay;
     private EditorSession? _session;
+    private readonly SceneBuilder _builder = new();
     private int _drawnVersion = -1;
 
     private IDrag? _drag;
@@ -34,6 +37,7 @@ public sealed class WorldViewport : Panel
         _overlay = new ViewportOverlay(this) { IsHitTestVisible = false };
         _scene.IsHitTestVisible = false;
         _scene.Camera = Camera;
+        Camera.GroundHeight = p => _session?.World.Ground.Height(p) ?? 0;
         Children.AddRange([_scene, _overlay]);
         AttachedToVisualTree += (_, _) => DispatcherTimer.RunOnce(() =>
         {
@@ -70,16 +74,18 @@ public sealed class WorldViewport : Panel
         {
             if (session.Tool != tool) CancelDrawing();
             tool = session.Tool;
+            // The ground below a resting mouse may have moved.
+            if (Cursor3D is not null) UpdateCursor();
             Redraw();
         };
         session.Opened += () =>
         {
             CancelDrawing();
-            Camera.Target = Vector3.Zero;
+            Camera.LookAt(Vector3.Zero);
         };
         session.FocusRequested += position =>
         {
-            Camera.Target = position with { Y = 0 };
+            Camera.LookAt(position);
             Redraw();
         };
         Redraw();
@@ -89,6 +95,7 @@ public sealed class WorldViewport : Panel
     {
         if (Camera.TopDown == topDown) return;
         Camera.TopDown = topDown;
+        Camera.LookAt(Camera.Target);
         ViewModeChanged?.Invoke();
         Redraw();
     }
@@ -104,8 +111,9 @@ public sealed class WorldViewport : Panel
         if (_session is not null && _drawnVersion != _session.WorldVersion)
         {
             _drawnVersion = _session.WorldVersion;
-            _scene.SetGeometry(SceneGeometry.Build(_session.World));
+            _scene.SetGeometry(_builder.Build(_session.World));
         }
+        _scene.ShowContours = _session?.Tool == Tool.Terrain;
         _scene.RequestNextFrameRendering();
         _overlay.InvalidateVisual();
     }
@@ -127,8 +135,8 @@ public sealed class WorldViewport : Panel
         _dragStarted = false;
         var properties = e.GetCurrentPoint(this).Properties;
 
-        if (properties.IsMiddleButtonPressed) _drag = new CameraDrag(Camera, Orbit: false);
-        else if (properties.IsRightButtonPressed) _drag = new CameraDrag(Camera, Orbit: !Camera.TopDown);
+        if (properties.IsRightButtonPressed && !Camera.TopDown) _drag = new OrbitDrag(Camera);
+        else if (properties.IsMiddleButtonPressed || properties.IsRightButtonPressed) _drag = new PanDrag(Camera, GroundAt(_pressedAt));
         else if (properties.IsLeftButtonPressed) PressLeft(e.KeyModifiers, e.ClickCount);
         if (_drag is not null) e.Pointer.Capture(this);
         e.Handled = true;
@@ -166,6 +174,7 @@ public sealed class WorldViewport : Panel
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        _drag?.End(false);
         _drag = null;
         SelectionBox = null;
         Redraw();
@@ -182,7 +191,8 @@ public sealed class WorldViewport : Panel
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        Camera.Zoom(e.GetPosition(this), (float)e.Delta.Y);
+        var at = e.GetPosition(this);
+        Camera.Zoom(GroundAt(at), at, (float)e.Delta.Y);
         UpdateCursor();
         e.Handled = true;
         Redraw();
@@ -190,15 +200,18 @@ public sealed class WorldViewport : Panel
 
     private void UpdateCursor()
     {
-        var ground = Camera.RayAt(_pointer).HitGround();
+        var ground = GroundAt(_pointer);
         Cursor3D = ground is null ? null : Session.Tool switch
         {
-            Tool.Road => RoadOperations.SnapPoint(Session.World, ground.Value, RoadSnapDistance) ?? Session.Snap(ground.Value),
-            Tool.Note => ground,
-            _ => Session.Snap(ground.Value)
+            Tool.Road => RoadOperations.SnapPoint(Session.World, ground.Value, RoadSnapDistance) ?? SnapOnGround(ground.Value),
+            Tool.Note or Tool.Terrain => ground,
+            _ => SnapOnGround(ground.Value)
         };
         CursorMoved?.Invoke(Cursor3D);
     }
+
+    private Vector3? GroundAt(Point screen) => Session.World.Ground.Hit(Camera.RayAt(screen));
+    private Vector3 SnapOnGround(Vector3 position) => Session.World.Ground.Drop(Session.Snap(position));
 
     private float RoadSnapDistance => Math.Max(1, Camera.MetresPerPixel * 12);
 
@@ -220,19 +233,31 @@ public sealed class WorldViewport : Panel
         if (Cursor3D is not { } position) return;
         switch (Session.Tool)
         {
+            case Tool.Terrain:
+                _drag = new BrushDrag(this, position, invert: modifiers.HasFlag(KeyModifiers.Shift));
+                break;
             case Tool.Place:
-                var obj = Session.PlaceType.Create(position, PlaceRotation);
-                Session.Edit($"Place {Session.PlaceType.DisplayName.ToLowerInvariant()}", e => e.Put(obj));
+                var type = Session.PlaceType;
+                var obj = type.Create(position, PlaceRotation);
+                Session.Edit($"Place {type.DisplayName.ToLowerInvariant()}", e =>
+                {
+                    e.Put(obj);
+                    if (Session.LevelGround && type.Category == ObjectCatalog.Buildings) e.LevelUnder([obj.Id]);
+                });
                 break;
             case Tool.Road when clickCount > 1:
                 FinishDrawing();
                 break;
             case Tool.Road:
                 if (RoadStart is { } start && Vector3.Distance(start, position) > 1)
-                    Session.Edit("Build road", e => e.Connect(e.NodeAt(start, 0.5f), e.NodeAt(position, 0.5f), Session.RoadStyle));
+                    Session.Edit("Build road", e =>
+                    {
+                        var roads = e.Connect(e.NodeAt(start, 0.5f), e.NodeAt(position, 0.5f), Session.RoadStyle);
+                        if (Session.LevelGround) e.LevelUnder(roads);
+                    });
                 RoadStart = position;
                 break;
-            case Tool.Area when clickCount > 1 || IsNear(_pointer, AreaPoints.Count > 2 ? AreaPoints[0].Lift() : null):
+            case Tool.Area when clickCount > 1 || IsNear(_pointer, AreaPoints.Count > 2 ? Session.World.Ground.Drop(AreaPoints[0]) : null):
                 FinishDrawing();
                 break;
             case Tool.Area:
@@ -267,7 +292,11 @@ public sealed class WorldViewport : Panel
         if (Session.Tool == Tool.Area && AreaPoints.Count >= 3)
         {
             var layer = Session.World.All<Area>().Select(a => a.Layer + 1).DefaultIfEmpty(0).Max();
-            var area = new Area { Id = EntityId.New<Area>(), Surface = Session.AreaSurface, Layer = layer, Points = [.. AreaPoints] };
+            var area = new Area
+            {
+                Id = EntityId.New<Area>(), Surface = Session.AreaSurface, Layer = layer, Points = [.. AreaPoints],
+                WaterLevel = Session.World.LevelForWater(AreaPoints)
+            };
             Session.Edit("Draw area", e => e.Put(area));
         }
         CancelDrawing();
@@ -292,6 +321,10 @@ public sealed class WorldViewport : Panel
             case Key.B: Session.SetTool(Tool.Place); break;
             case Key.R: Session.SetTool(Tool.Road); break;
             case Key.A: Session.SetTool(Tool.Area); break;
+            case Key.T: Session.SetTool(Tool.Terrain); break;
+            case Key.G: Session.LevelUnderSelection(); break;
+            case Key.OemOpenBrackets: ResizeBrush(1 / 1.2f); break;
+            case Key.OemCloseBrackets: ResizeBrush(1.2f); break;
             case Key.N: Session.SetTool(Tool.Note); break;
             case Key.Q: Rotate(RotateStep); break;
             case Key.E: Rotate(-RotateStep); break;
@@ -303,6 +336,12 @@ public sealed class WorldViewport : Panel
             default: e.Handled = false; break;
         }
         Redraw();
+    }
+
+    private void ResizeBrush(float factor)
+    {
+        Session.BrushRadius = Math.Clamp(MathF.Round(Session.BrushRadius * factor), MinBrushRadius, MaxBrushRadius);
+        Session.NotifyChanged();
     }
 
     private void Rotate(float degrees)
@@ -329,14 +368,22 @@ public sealed class WorldViewport : Panel
         if (Session.Tool != Tool.Select || Session.Selection.Count != 1) yield break;
         var id = Session.Selection.First();
         var world = Session.World;
+        var ground = world.Ground;
 
         if (world.TryGet<Road>(id, out var road))
         {
             var curve = world.CurveOf(road);
-            yield return new(curve.P0, null, "Move junction", (e, p) => e.Move([road.StartNode], p - e.Get<RoadNode>(road.StartNode).Position));
-            yield return new(curve.P3, null, "Move junction", (e, p) => e.Move([road.EndNode], p - e.Get<RoadNode>(road.EndNode).Position));
-            yield return new(curve.P1, curve.P0, "Bend road", (e, p) => Bend(e, p - curve.P0, null), Snaps: false);
-            yield return new(curve.P2, curve.P3, "Bend road", (e, p) => Bend(e, null, p - curve.P3), Snaps: false);
+            // Handles only steer sideways; along its length the road climbs evenly.
+            var climb = (curve.P3.Y - curve.P0.Y) / 3;
+            yield return new(ground.Drop(curve.P0), null, "Move junction", (e, p) => MoveNode(e, road.StartNode, p));
+            yield return new(ground.Drop(curve.P3), null, "Move junction", (e, p) => MoveNode(e, road.EndNode, p));
+            yield return new(ground.Drop(curve.P1), ground.Drop(curve.P0), "Bend road",
+                (e, p) => Bend(e, (p - curve.P0) with { Y = climb }, null), Snaps: false);
+            yield return new(ground.Drop(curve.P2), ground.Drop(curve.P3), "Bend road",
+                (e, p) => Bend(e, null, (p - curve.P3) with { Y = -climb }), Snaps: false);
+
+            void MoveNode(WorldEdit edit, string node, Vector3 to) =>
+                edit.Move([node], (to - edit.Get<RoadNode>(node).Position) with { Y = 0 });
 
             // Bending one end pins the other handle where it is, or the road would swing around.
             void Bend(WorldEdit edit, Vector3? start, Vector3? end) => edit.Put(edit.Get<Road>(id) with
@@ -349,7 +396,7 @@ public sealed class WorldViewport : Panel
             for (var i = 0; i < area.Points.Length; i++)
             {
                 var index = i;
-                yield return new(area.Points[i].Lift(), null, "Move corner", (e, p) =>
+                yield return new(ground.Drop(area.Points[i]), null, "Move corner", (e, p) =>
                 {
                     var current = e.Get<Area>(id);
                     e.Put(current with { Points = current.Points.SetItem(index, p.Flat()) });
@@ -367,16 +414,19 @@ public sealed class WorldViewport : Panel
         if (note is not null) return (note.Id, note.Position);
 
         var ray = Camera.RayAt(screen);
+        var ground = world.Ground.Hit(ray);
+        // Hills hide what is behind them. The slack lets you grab things that are sunk into a slope.
+        var limit = ground is { } spot ? Vector3.Distance(ray.Origin, spot) + 5 : float.MaxValue;
         var hit = world.All<WorldObject>().Select(o => (o.Id, Distance: ray.HitObject(o)))
-            .Where(x => x.Distance is not null).OrderBy(x => x.Distance).FirstOrDefault();
+            .Where(x => x.Distance < limit).OrderBy(x => x.Distance).FirstOrDefault();
         if (hit.Id is not null) return (hit.Id, ray.Origin + ray.Direction * hit.Distance!.Value);
 
-        if (ray.HitGround() is not { } ground) return null;
-        var road = world.All<Road>().Select(r => (Road: r, world.CurveOf(r).Closest(ground).Distance))
+        if (ground is not { } onGround) return null;
+        var road = world.All<Road>().Select(r => (Road: r, world.CurveOf(r).Closest(onGround).Distance))
             .Where(x => x.Distance <= Math.Max(x.Road.GetWidth() / 2, Camera.MetresPerPixel * 6)).OrderBy(x => x.Distance).FirstOrDefault();
-        if (road.Road is not null) return (road.Road.Id, ground);
-        var area = world.All<Area>().Where(a => Polygon.Contains(a.Points, ground.Flat())).MaxBy(a => a.Layer);
-        return area is null ? null : (area.Id, ground);
+        if (road.Road is not null) return (road.Road.Id, onGround);
+        var area = world.All<Area>().Where(a => Polygon.Contains(a.Points, onGround.Flat())).MaxBy(a => a.Layer);
+        return area is null ? null : (area.Id, onGround);
     }
 
     internal IEnumerable<Vector3> PositionsOf(string id) => !Session.World.TryGet<Entity>(id, out var entity) ? [] : entity switch
@@ -384,7 +434,7 @@ public sealed class WorldViewport : Panel
         WorldObject o => [o.Position],
         RoadNode n => [n.Position],
         Road r => [Session.World.Get<RoadNode>(r.StartNode).Position, Session.World.Get<RoadNode>(r.EndNode).Position],
-        Area a => a.Points.Select(p => p.Lift()),
+        Area a => a.Points.Select(Session.World.Ground.Drop),
         Note n => [n.Position],
         _ => []
     };
@@ -400,12 +450,61 @@ public sealed class WorldViewport : Panel
         void End(bool moved) { }
     }
 
-    private sealed record CameraDrag(Camera Camera, bool Orbit) : IDrag
+    private sealed class OrbitDrag(Camera camera) : IDrag
+    {
+        public void Move(Point previous, Point current) =>
+            camera.Orbit((float)(previous.X - current.X) * 0.006f, (float)(current.Y - previous.Y) * 0.006f);
+    }
+
+    private sealed class PanDrag(Camera camera, Vector3? grabbed) : IDrag
     {
         public void Move(Point previous, Point current)
         {
-            if (!Orbit) Camera.Pan(previous, current);
-            else Camera.Orbit((float)(previous.X - current.X) * 0.006f, (float)(current.Y - previous.Y) * 0.006f);
+            if (grabbed is { } spot) camera.Pan(spot, current);
+        }
+    }
+
+    /// <summary>Keeps shaping the ground for as long as the button is down, also when the mouse rests.</summary>
+    private sealed class BrushDrag : IDrag
+    {
+        private readonly WorldViewport _view;
+        private readonly bool _invert;
+        private readonly float _startHeight;
+        private readonly object _mergeKey = new();
+        private readonly DispatcherTimer _timer;
+        private long _lastTick = Stopwatch.GetTimestamp();
+
+        public BrushDrag(WorldViewport view, Vector3 start, bool invert)
+        {
+            (_view, _invert, _startHeight) = (view, invert, start.Y);
+            _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Input, (_, _) => Tick());
+            _timer.Start();
+        }
+
+        public void Move(Point previous, Point current) { }
+        public void End(bool moved) => _timer.Stop();
+
+        private void Tick()
+        {
+            // A slow frame should not turn into a sudden cliff.
+            var seconds = Math.Min((float)Stopwatch.GetElapsedTime(_lastTick).TotalSeconds, 0.1f);
+            _lastTick = Stopwatch.GetTimestamp();
+            _view.UpdateCursor();
+            if (_view.Cursor3D is not { } cursor) return;
+
+            var session = _view.Session;
+            var (center, radius) = (cursor.Flat(), session.BrushRadius);
+            var amount = session.BrushStrength * seconds;
+            var share = Math.Min(1, amount / 2);
+            session.Edit($"{session.TerrainMode} ground", e =>
+            {
+                switch (session.TerrainMode)
+                {
+                    case TerrainMode.Smooth: e.Smooth(center, radius, share); break;
+                    case TerrainMode.Flatten: e.Flatten(center, radius, _startHeight, share); break;
+                    default: e.Raise(center, radius, session.TerrainMode == TerrainMode.Raise != _invert ? amount : -amount); break;
+                }
+            }, _mergeKey);
         }
     }
 
@@ -434,7 +533,7 @@ public sealed class WorldViewport : Panel
 
         public void Move(Point previous, Point current)
         {
-            if (view.Camera.RayAt(current).HitGround(handle.Position.Y) is not { } ground) return;
+            if (view.GroundAt(current) is not { } ground) return;
             view.Session.Edit(handle.Label, e => handle.MoveTo(e, handle.Snaps ? view.Session.Snap(ground) : ground), _mergeKey);
         }
     }

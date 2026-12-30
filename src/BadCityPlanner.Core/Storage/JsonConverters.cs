@@ -51,6 +51,18 @@ internal sealed class Vector2Converter : JsonConverter<Vector2>
         VectorJson.Write(writer, [v.X, v.Y]);
 }
 
+/// <summary>One west-to-east line of ground heights.</summary>
+internal readonly record struct HeightRow(float[] Heights);
+
+internal sealed class HeightRowConverter : JsonConverter<HeightRow>
+{
+    public override HeightRow Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        new(VectorJson.Read(ref reader, TerrainTile.Points));
+
+    public override void Write(Utf8JsonWriter writer, HeightRow row, JsonSerializerOptions options) =>
+        VectorJson.Write(writer, row.Heights);
+}
+
 /// <summary>Text, numbers and booleans are plain JSON. Colours and references are {"color": …} and {"ref": …}.</summary>
 internal sealed class PropertyBagConverter : JsonConverter<ImmutableSortedDictionary<string, PropertyValue>>
 {

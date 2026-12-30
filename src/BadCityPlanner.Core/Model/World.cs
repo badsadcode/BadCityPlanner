@@ -1,11 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using BadCityPlanner.Core.Geometry;
 
 namespace BadCityPlanner.Core.Model;
 
 public sealed record WorldInfo
 {
     public string Name { get; init; } = "Untitled world";
-    /// <summary>What the ground is where no area covers it. Use Water for islands.</summary>
+    /// <summary>What the ground is where no area covers it. Water means a sea at height zero, for islands.</summary>
     public GroundSurface BaseSurface { get; init; } = GroundSurface.Grass;
     /// <summary>Side of a save tile in metres.</summary>
     public int TileSize { get; init; } = 256;
@@ -18,6 +19,7 @@ public sealed record WorldInfo
 public sealed class World
 {
     private readonly Dictionary<string, Entity> _entities = [];
+    private Ground? _ground;
 
     public World(WorldInfo? info = null, IEnumerable<Entity>? entities = null)
     {
@@ -27,6 +29,8 @@ public sealed class World
 
     public WorldInfo Info { get; private set; }
     public IReadOnlyCollection<Entity> Entities => _entities.Values;
+    /// <summary>The current shape of the ground.</summary>
+    public Ground Ground => _ground ??= new Ground(All<TerrainTile>());
 
     /// <summary>Raised after entities or the world settings changed.</summary>
     public event Action? Changed;
@@ -47,6 +51,7 @@ public sealed class World
         Info = info ?? Info;
         foreach (var (id, entity) in changes)
         {
+            if (entity is TerrainTile || TryGet<TerrainTile>(id, out _)) _ground = null;
             if (entity is null) _entities.Remove(id);
             else _entities[id] = entity;
         }

@@ -50,7 +50,7 @@
   </Window.Resources>
 
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,6">
+    <Border DockPanel.Dock="Top" Classes="toolbar" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,6">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
           <CheckBox x:Name="GridToggle" Content="Grid" IsChecked="True" />
@@ -98,7 +98,28 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <Panel Grid.Row="1" Margin="0,10,0,0">
+        <DockPanel Grid.Row="1" Margin="0,10,0,0">
+        <CheckBox DockPanel.Dock="Top" Content="Level the ground" IsChecked="{Binding LevelGround}" IsVisible="{Binding CanLevelNew}" Margin="8,0,0,6"
+                  ToolTip.Tip="Make the ground fit new buildings and roads" />
+        <Panel>
+          <StackPanel IsVisible="{Binding IsShapingTerrain}">
+            <ListBox ItemsSource="{x:Static vm:MainViewModel.TerrainModes}" SelectedItem="{Binding SelectedTerrainMode}">
+              <ListBox.ItemTemplate>
+                <DataTemplate DataType="vm:TerrainModeItem">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Mode}" />
+                    <TextBlock Classes="muted" Text="{Binding Description}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel Margin="8,10,8,0">
+              <TextBlock Classes="muted" Text="{Binding BrushRadius, StringFormat='Brush radius: {0:0} m'}" />
+              <Slider Minimum="{x:Static vm:MainViewModel.MinBrushRadius}" Maximum="{x:Static vm:MainViewModel.MaxBrushRadius}" Value="{Binding BrushRadius}" />
+              <TextBlock Classes="muted" Text="{Binding BrushStrength, StringFormat='Speed: {0:0} m/s'}" />
+              <Slider Minimum="1" Maximum="40" Value="{Binding BrushStrength}" />
+            </StackPanel>
+          </StackPanel>
           <ListBox ItemsSource="{x:Static vm:MainViewModel.Palette}" SelectedItem="{Binding SelectedPaletteItem}" IsVisible="{Binding IsPlacing}">
             <ListBox.ItemTemplate>
               <DataTemplate DataType="vm:PaletteItem">
@@ -131,6 +152,7 @@
             </ListBox.ItemTemplate>
           </ListBox>
         </Panel>
+        </DockPanel>
       </Grid>
 
       <GridSplitter Grid.Column="1" Background="{StaticResource LineBrush}" />
@@ -146,6 +168,8 @@
           <ScrollViewer>
             <StackPanel Margin="0,0,12,0">
               <ItemsControl x:Name="FieldList" ItemsSource="{Binding Inspector.Fields}" ItemTemplate="{StaticResource FieldRow}" />
+              <Button Content="Level ground underneath" Command="{Binding Inspector.LevelGroundCommand}" IsVisible="{Binding Inspector.CanLevelGround}"
+                      Margin="0,8,0,0" ToolTip.Tip="Fit the ground to the selected objects and roads (G)" />
               <StackPanel IsVisible="{Binding Inspector.HasProperties}" Margin="0,12,0,0">
                 <TextBlock Classes="heading" Text="Custom properties" Margin="0,0,0,4" />
                 <ItemsControl ItemsSource="{Binding Inspector.CustomFields}" ItemTemplate="{StaticResource FieldRow}" />

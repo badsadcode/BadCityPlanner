@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using BadCityPlanner.Core.Editing;
 using BadCityPlanner.Core.Model;
 using BadCityPlanner.Core.Samples;
 using BadCityPlanner.Core.Storage;
@@ -30,6 +31,7 @@ public sealed class StorageTests : IDisposable
         WorldStore.Save(loaded.World, _folder);
         Assert.Equal(before, Files());
         Assert.True(before.Count(f => f.Key.StartsWith("tiles")) > 1);
+        Assert.Contains(before, f => f.Key.StartsWith("terrain"));
     }
 
     [Fact]
@@ -71,6 +73,28 @@ public sealed class StorageTests : IDisposable
         WorldStore.Save(new World(), _folder);
         File.WriteAllText(Path.Combine(_folder, "notes.json"), notes);
         Assert.Contains(expected, Assert.Throws<WorldFormatException>(() => WorldStore.Load(_folder)).Message);
+    }
+
+    [Fact]
+    public void Terrain_is_saved_and_its_file_goes_away_with_it()
+    {
+        var t = new TestWorld();
+        t.Do(e => e.Raise(new(-300, 40), 30, 12.5f));
+        WorldStore.Save(t.World, _folder);
+        var loaded = WorldStore.Load(_folder).World;
+        Assert.Equal(12.5f, loaded.Ground.Height(new Vector2(-300, 40)), 0.001f);
+        Assert.NotNull(loaded.Ground.TileAt(-2, 0));
+
+        t.History.Undo();
+        WorldStore.Save(t.World, _folder);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_folder, "terrain")));
+    }
+
+    [Fact]
+    public void Version_1_worlds_still_open()
+    {
+        File.WriteAllText(Path.Combine(_folder, "world.json"), """{"formatVersion":1,"world":{"name":"Old"}}""");
+        Assert.Equal("Old", WorldStore.Load(_folder).World.Info.Name);
     }
 
     [Fact]

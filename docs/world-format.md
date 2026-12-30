@@ -1,4 +1,4 @@
-# World format, version 1
+# World format, version 2
 
 A world is a folder:
 
@@ -6,12 +6,15 @@ A world is a folder:
 world.json            name, base ground, tile size, format version
 notes.json            all notes
 tiles/tile_X_Z.json   everything else, split by position
+terrain/terrain_X_Z.json   ground heights, only where the ground is not flat
 ```
 
 Units are metres. X is east, Y is up, **north is -Z**. Rotations are degrees around Y, counter-clockwise from above.
 
 An entity lives in tile `floor(x / tileSize)`, `floor(z / tileSize)`. A road uses its start node's position, and
 an area its first point. When editing by hand you may leave an entity in the wrong tile; the next save moves it.
+
+Version 1 had no terrain and no `waterLevel`; those worlds still open and are saved as version 2.
 
 Every entity has a unique `id`, a `name` (may be empty) and `properties`. IDs never change, so use them to refer to things.
 Unknown field names are errors, so typos do not get lost.
@@ -35,7 +38,23 @@ Unknown field names are errors, so typos do not get lost.
 
 - **Objects:** `position` is the centre of the base. `type` comes from `ObjectCatalog.cs`; unknown types are kept and drawn as boxes.
 - **Roads** connect two nodes; roads sharing a node form a junction. With handles, a road is a cubic Bezier curve. Handles are relative to their own end. Without them it is straight. One-way roads run from start to end. `surface` is `asphalt` or `dirt`. `sidewalkWidth` is per side.
-- **Areas** are flat X/Z outlines. Higher layers cover lower ones. `surface` is `grass`, `sand`, `concrete`, `dirt` or `water`.
+- **Areas** are flat X/Z outlines. They follow the ground. Higher layers cover lower ones. `surface` is `grass`, `sand`, `concrete`, `dirt` or `water`. Water does not follow the ground: it is level at `waterLevel` (default 0), and higher ground sticks out.
+
+## Terrain
+
+```
+{ "heights": [ [0, 0.5, 1.25, …64 numbers], …64 rows ] }
+```
+
+A terrain tile is always 256 × 256 m, whatever `tileSize` is, with a height every 4 m. Row `r`, column `c` of
+`terrain_X_Z.json` is the ground at x = X·256 + c·4, z = Z·256 + r·4. Rows go from north to south, columns from west
+to east. A tile does not repeat the first row or column of its neighbours: read those from the next tile. Where there is
+no file, the ground is at 0.
+
+Between the points, each 4 × 4 m cell is two flat triangles, split from its north-west to its south-east corner.
+
+Every `position` in the other files is absolute. The editor keeps things on the ground when it changes; if you edit
+heights by hand, adjust the `position` of what stands there too.
 
 ## Properties
 

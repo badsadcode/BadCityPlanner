@@ -1,6 +1,6 @@
 # Bad City Planner
 
-A layout editor for game worlds in the spirit of GTA III, Vice City and San Andreas. Block out roads,
+A layout editor for game worlds in the spirit of GTA III, Vice City and San Andreas. Block out hills, roads,
 buildings, water and props in 2D or 3D, and pin notes to anything that still needs work.
 Worlds are saved as readable JSON that a game, a script or an AI can use.
 
@@ -11,10 +11,10 @@ It is a layout tool: boxes mark where things go, and real models replace them la
 Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Built for Windows.
 
 ```
-dotnet run --project src/BadCityPlanner.Editor
+dotnet run -c Release --project src/BadCityPlanner.Editor
 ```
 
-Add a world folder to open it directly: `dotnet run --project src/BadCityPlanner.Editor -- C:\Worlds\Vice`.
+Add a world folder to open it directly: `dotnet run -c Release --project src/BadCityPlanner.Editor -- C:\Worlds\Vice`.
 Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 
 ## Controls
@@ -25,16 +25,28 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Middle drag | Move the map |
 | Right drag | Turn the camera (3D) or move the map (2D) |
 | Tab | Switch between 2D and 3D |
-| V, B, R, A, N | Select, Place, Road, Area, Note |
+| V, B, R, A, T, N | Select, Place, Road, Area, Terrain, Note |
 | Shift + click, drag over empty space | Select several things |
 | Q / E | Rotate by 15° |
 | F | Focus the selection |
+| G | Level the ground under the selected objects and roads |
+| Shift with the terrain brush | Swap raise and lower |
+| [ and ] | Change the brush size |
 | Del, Ctrl+D | Delete, duplicate |
 | Enter, right click, Esc | Finish or cancel a drawing |
 | Ctrl+Z / Ctrl+Y | Undo, redo |
 | Ctrl+S, F5 | Save, read the files again |
 
 Select a road to bend it with its round handles. Roads that cross get a junction.
+
+## Terrain
+
+Hold the mouse button to raise, lower, smooth or flatten the ground. Whatever stands on it moves along.
+Roads and areas follow the hills; water stays level, so dig below it to get a shore. In a world whose base ground
+is water, the sea is at height zero and raised ground becomes an island.
+
+With **Level the ground** on, new buildings get a flat spot and new roads climb evenly from end to end, cutting
+through hills and filling valleys. Turn it off to let a road follow the ground as it is.
 
 ## Notes
 

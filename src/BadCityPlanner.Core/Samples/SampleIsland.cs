@@ -27,6 +27,12 @@ public static class SampleIsland
         var lakeRoad = edit.All<Road>().Single(r => r.Name == "Lake Road");
         edit.Put(lakeRoad with { StartHandle = new Vector3(0, 0, 30), EndHandle = new Vector3(35, 0, -10) });
 
+        // A hill with a track to the top, and a real basin for the lake.
+        edit.Raise(new(-114, -82), 56, 24);
+        edit.Raise(new(-112, 60), 20, -5);
+        edit.LevelUnder(edit.Connect(edit.NodeAt(new(-150, 0, -20), 1), edit.NodeAt(new(-120, 0, -76), 1),
+            street with { Name = "Lookout Track", Lanes = 1, SidewalkWidth = 0, Surface = RoadSurface.Dirt }));
+
         string[] kinds = ["building.shop", "building.apartments", "building.tower", "building.house"];
         string[] colors = ["#f2a7b5", "#8fd3cf", "#f6d08b", "#b9a5e0", "#e8e2d4"];
         for (var column = 0; column < columns.Length - 1; column++)
@@ -51,15 +57,17 @@ public static class SampleIsland
         {
             var angle = i / 46f * MathF.Tau;
             var palm = ObjectCatalog.Find("nature.palm")!.Create(
-                new(-4 + 226 * MathF.Cos(angle), 0, -2 + 158 * MathF.Sin(angle)), random.Next(360));
+                edit.Ground.Drop(new Vector2(-4 + 226 * MathF.Cos(angle), -2 + 158 * MathF.Sin(angle))), random.Next(360));
             edit.Put(palm with { Size = palm.Size * (0.8f + random.NextSingle() * 0.4f) });
         }
         for (var i = 0; i < 26; i++)
         {
             var angle = i / 26f * MathF.Tau;
             edit.Put(ObjectCatalog.Find("nature.tree")!.Create(
-                new(-118 + (38 + random.Next(9)) * MathF.Cos(angle), 0, 60 + (26 + random.Next(6)) * MathF.Sin(angle)), random.Next(360)));
+                edit.Ground.Drop(new Vector2(-118 + (38 + random.Next(9)) * MathF.Cos(angle), 60 + (26 + random.Next(6)) * MathF.Sin(angle))),
+                random.Next(360)));
         }
+        edit.Put(ObjectCatalog.Find("marker.spawn")!.Create(edit.Ground.Drop(new Vector2(-114, -82))) with { Name = "Lookout" });
 
         edit.Put(new Note
         {

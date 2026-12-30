@@ -11,7 +11,8 @@ namespace BadCityPlanner.Editor.Viewport;
 public sealed class Camera
 {
     private const float FieldOfView = 50 * MathF.PI / 180;
-    private const float TopDownHeight = 4000;
+    // Above any mountain, with room below for the deepest pit.
+    private const float TopDownHeight = 2000, TopDownDepth = 4000;
     private static readonly float HalfFovTan = MathF.Tan(FieldOfView / 2);
 
     public Vector3 Target { get; set; }
@@ -20,6 +21,8 @@ public sealed class Camera
     public float Pitch { get; private set; } = 0.75f;
     public bool TopDown { get; set; }
     public Size ViewSize { get; set; } = new(1, 1);
+    /// <summary>Tells the camera how high the ground is, so that it follows hills and stays out of them.</summary>
+    public Func<Vector3, float> GroundHeight { get; set; } = _ => 0;
 
     private float Aspect => (float)(ViewSize.Width / Math.Max(1, ViewSize.Height));
     private Vector3 Backward => TopDown
@@ -28,7 +31,7 @@ public sealed class Camera
     private Vector3 Right => TopDown ? Vector3.UnitX : new(MathF.Cos(Yaw), 0, -MathF.Sin(Yaw));
     private Vector3 Up => Vector3.Cross(Backward, Right);
 
-    public Vector3 Eye => Target + Backward * (TopDown ? TopDownHeight : Distance);
+    public Vector3 Eye => (TopDown ? Target with { Y = 0 } : Target) + Backward * (TopDown ? TopDownHeight : Distance);
 
     /// <summary>Size of one screen pixel at the target, in metres.</summary>
     public float MetresPerPixel => 2 * Distance * HalfFovTan / (float)Math.Max(1, ViewSize.Height);
@@ -40,10 +43,10 @@ public sealed class Camera
     {
         get
         {
-            var view = Matrix4x4.CreateLookAt(Eye, Target, Up);
+            var view = Matrix4x4.CreateLookAt(Eye, Eye - Backward, Up);
             var height = 2 * Distance * HalfFovTan;
             var projection = TopDown
-                ? Matrix4x4.CreateOrthographic(height * Aspect, height, 1, TopDownHeight + 100)
+                ? Matrix4x4.CreateOrthographic(height * Aspect, height, 1, TopDownDepth)
                 : Matrix4x4.CreatePerspectiveFieldOfView(FieldOfView, Aspect, Math.Max(0.3f, Distance / 100), Distance * 10 + 6000);
             return view * projection;
         }
@@ -70,23 +73,42 @@ public sealed class Camera
     {
         Yaw += yaw;
         Pitch = Math.Clamp(Pitch + pitch, 0.05f, 1.5f);
+        FollowGround();
     }
 
-    /// <summary>Drags the ground so that the spot under the cursor stays under the cursor.</summary>
-    public void Pan(Point from, Point to)
+    public void LookAt(Vector3 position)
     {
-        if (GroundAt(from) is { } a && GroundAt(to) is { } b) Target += a - b;
+        Target = position;
+        FollowGround();
     }
 
-    /// <summary>Zooms towards the spot under the cursor.</summary>
-    public void Zoom(Point at, float steps)
+    /// <summary>Drags the ground so that the grabbed spot stays under the cursor.</summary>
+    public void Pan(Vector3 grabbed, Point to)
     {
-        var before = GroundAt(at);
+        if (At(to, grabbed.Y) is not { } now) return;
+        Target += grabbed - now;
+        FollowGround();
+        // Following the ground shifted the view a little; put the spot back under the cursor.
+        if (At(to, grabbed.Y) is { } shifted) Target += grabbed - shifted;
+    }
+
+    /// <summary>Zooms towards a spot on the ground, given with its place on screen.</summary>
+    public void Zoom(Vector3? spot, Point at, float steps)
+    {
         Distance = Math.Clamp(Distance * MathF.Pow(0.85f, steps), 5, 6000);
-        if (before is { } a && GroundAt(at) is { } b) Target += a - b;
+        if (spot is { } s) Pan(s, at);
+        else FollowGround();
+    }
+
+    private void FollowGround()
+    {
+        if (TopDown) return;
+        Target = Target with { Y = GroundHeight(Target) };
+        var clearance = Eye.Y - GroundHeight(Eye);
+        if (clearance < 1.5f) Target += new Vector3(0, 1.5f - clearance, 0);
     }
 
     // Close to the horizon a pixel covers kilometres, which would fling the camera away.
-    private Vector3? GroundAt(Point screen) =>
-        RayAt(screen).HitGround() is { } hit && Vector3.Distance(hit, Target) < Distance * 8 ? hit : null;
+    private Vector3? At(Point screen, float height) =>
+        RayAt(screen).HitGround(height) is { } hit && Vector3.Distance(hit, Target) < Distance * 8 ? hit : null;
 }

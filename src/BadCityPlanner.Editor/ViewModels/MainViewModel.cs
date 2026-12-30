@@ -16,6 +16,7 @@ public sealed record PaletteItem(ObjectType Type)
     public string Category => Type.Category;
     public IBrush Swatch { get; } = Brush.Parse(Type.Color);
 }
+public sealed record TerrainModeItem(TerrainMode Mode, string Description);
 public sealed record SurfaceItem(GroundSurface Surface, IBrush Swatch);
 public sealed record NoteItem(Note Note, string About)
 {
@@ -46,7 +47,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _showDoneNotes;
     [ObservableProperty] private string _notesTitle = "";
     [ObservableProperty] private NoteItem? _selectedNote;
-    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea;
+    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isShapingTerrain, _canLevelNew;
 
     public MainViewModel(EditorSession session, IDialogs dialogs)
     {
@@ -71,6 +72,8 @@ public sealed partial class MainViewModel : ObservableObject
             Geometry.Parse("M8,2 L2,22 L10.5,22 L11,17 L13,17 L13.5,22 L22,22 L16,2 L12.8,2 L12.9,6 L11.1,6 L11.2,2 Z M11.1,9 L12.9,9 L13,14 L11,14 Z")),
         new(Tool.Area, "Area", "A", "Click the corners. Click the first one again, or press Enter, to finish.",
             Geometry.Parse("M12,2 C12,2 4,11 4,15.5 C4,19.5 7.5,22 12,22 C16.5,22 20,19.5 20,15.5 C20,11 12,2 12,2 Z")),
+        new(Tool.Terrain, "Terrain", "T", "Hold to shape the ground. Shift swaps raise and lower, [ and ] change the brush size.",
+            Geometry.Parse("M1,21 L9,6 L13,13 L16,9 L23,21 Z")),
         new(Tool.Note, "Note", "N", "Click anything, or any spot, to pin a note there.",
             Geometry.Parse("M3,3 L21,3 L21,16 L13,16 L8,21 L8,16 L3,16 Z M6,7 L6,8.6 L18,8.6 L18,7 Z M6,11 L6,12.6 L14,12.6 L14,11 Z")),
     ];
@@ -78,9 +81,16 @@ public sealed partial class MainViewModel : ObservableObject
     public static RoadPreset[] RoadPresets => RoadPreset.All;
     public static SurfaceItem[] Surfaces { get; } = [.. Enum.GetValues<GroundSurface>().Select(s =>
     {
-        var c = Viewport.SceneGeometry.ColorOf(s) * 255;
+        var c = Viewport.SceneBuilder.ColorOf(s) * 255;
         return new SurfaceItem(s, new SolidColorBrush(Color.FromRgb((byte)c.X, (byte)c.Y, (byte)c.Z)));
     })];
+    public static TerrainModeItem[] TerrainModes { get; } =
+    [
+        new(TerrainMode.Raise, "Pull up hills"), new(TerrainMode.Lower, "Dig valleys and lake beds"),
+        new(TerrainMode.Smooth, "Soften bumps and edges"), new(TerrainMode.Flatten, "Level to where you press")
+    ];
+    public static double MinBrushRadius => Viewport.WorldViewport.MinBrushRadius;
+    public static double MaxBrushRadius => Viewport.WorldViewport.MaxBrushRadius;
     public static float[] GridSizes { get; } = [1, 2, 5, 10];
 
     // Lists briefly report "nothing selected" while they rebuild, which must not reach the session.
@@ -104,6 +114,22 @@ public sealed partial class MainViewModel : ObservableObject
         get => Surfaces.First(s => s.Surface == Session.AreaSurface);
         set { if (value is not null) Session.AreaSurface = value.Surface; }
     }
+    public TerrainModeItem? SelectedTerrainMode
+    {
+        get => TerrainModes.First(m => m.Mode == Session.TerrainMode);
+        set { if (value is not null) Session.TerrainMode = value.Mode; }
+    }
+    public double BrushRadius
+    {
+        get => Session.BrushRadius;
+        set { Session.BrushRadius = (float)value; OnPropertyChanged(); }
+    }
+    public double BrushStrength
+    {
+        get => Session.BrushStrength;
+        set { Session.BrushStrength = (float)value; OnPropertyChanged(); }
+    }
+    public bool LevelGround { get => Session.LevelGround; set => Session.LevelGround = value; }
     public bool SnapToGrid { get => Session.SnapToGrid; set => Session.SnapToGrid = value; }
     public float GridSize { get => Session.GridSize; set => Session.GridSize = value; }
 
@@ -111,7 +137,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string RedoTip => Session.History.RedoLabel is { } label ? $"Redo: {label} (Ctrl+Y)" : "Nothing to redo";
 
     public void ShowCursor(Vector3? position) =>
-        CursorText = position is { } p ? $"X {p.X:0.0}   Z {p.Z:0.0}" : "";
+        CursorText = position is { } p ? $"X {p.X:0.0}   Z {p.Z:0.0}   height {p.Y:0.0}" : "";
 
     private void Refresh()
     {
@@ -122,6 +148,9 @@ public sealed partial class MainViewModel : ObservableObject
         IsPlacing = Session.Tool == Tool.Place;
         IsDrawingRoad = Session.Tool == Tool.Road;
         IsDrawingArea = Session.Tool == Tool.Area;
+        IsShapingTerrain = Session.Tool == Tool.Terrain;
+        CanLevelNew = IsPlacing || IsDrawingRoad;
+        OnPropertyChanged(nameof(BrushRadius));
         Hint = SelectedTool!.Hint;
         RefreshNotes();
         OnPropertyChanged(nameof(SelectedTool));

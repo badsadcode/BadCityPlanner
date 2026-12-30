@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using BadCityPlanner.Core.Geometry;
 using BadCityPlanner.Core.Model;
 
 namespace BadCityPlanner.Core.Editing;
@@ -22,7 +23,11 @@ public sealed class WorldEdit(World world)
 {
     private readonly Dictionary<string, Entity?> _staged = [];
 
+    private Ground? _ground = world.Ground;
+
     public WorldInfo Info { get; set; } = world.Info;
+    /// <summary>The shape of the ground including staged changes.</summary>
+    public Ground Ground => _ground ??= new Ground(All<TerrainTile>());
 
     public bool TryGet<T>(string? id, [NotNullWhen(true)] out T? entity) where T : Entity
     {
@@ -38,8 +43,17 @@ public sealed class WorldEdit(World world)
     public List<T> All<T>() where T : Entity =>
         world.All<T>().Where(e => !_staged.ContainsKey(e.Id)).Concat(_staged.Values.OfType<T>()).ToList();
 
-    public void Put(Entity entity) => _staged[entity.Id] = entity;
-    public void Remove(string id) => _staged[id] = null;
+    public void Put(Entity entity)
+    {
+        if (entity is TerrainTile) _ground = null;
+        _staged[entity.Id] = entity;
+    }
+
+    public void Remove(string id)
+    {
+        if (TryGet<TerrainTile>(id, out _)) _ground = null;
+        _staged[id] = null;
+    }
 
     public Edit Build(string label) => new(label,
     [

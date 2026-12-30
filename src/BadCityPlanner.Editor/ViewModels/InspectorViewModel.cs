@@ -17,7 +17,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     private string _shape = "";
 
     [ObservableProperty] private string _title = "", _subtitle = "";
-    [ObservableProperty] private bool _hasProperties;
+    [ObservableProperty] private bool _hasProperties, _canLevelGround;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddPropertyCommand))] private string _newPropertyName = "";
     [ObservableProperty] private string _newPropertyKind = PropertyKinds[0];
 
@@ -38,7 +38,9 @@ public sealed partial class InspectorViewModel : ObservableObject
     {
         var entity = Selected;
         var kinds = entity?.Properties.Select(p => $"{p.Key}:{p.Value.GetType().Name}") ?? [];
-        var shape = $"{_session.World.GetHashCode()}|{entity?.Id}|{_session.Selection.Count}|{string.Join('|', kinds)}";
+        // Water has a field that other surfaces do not have.
+        var surface = (entity as Area)?.Surface;
+        var shape = $"{surface}|{_session.World.GetHashCode()}|{entity?.Id}|{_session.Selection.Count}|{string.Join('|', kinds)}";
         if (shape == _shape)
         {
             foreach (var field in Fields.Concat(CustomFields)) field.Refresh();
@@ -52,6 +54,7 @@ public sealed partial class InspectorViewModel : ObservableObject
             else if (_session.Selection.Count == 0) BuildWorld();
         }
         HasProperties = entity is not null;
+        CanLevelGround = _session.Selection.Any(id => _session.World.TryGet<WorldObject>(id, out _) || _session.World.TryGet<Road>(id, out _));
         (Title, Subtitle) = entity is not null ? (TypeName(entity), entity.Id)
             : _session.Selection.Count > 1 ? ($"{_session.Selection.Count} selected", "Move, rotate, duplicate or delete them together")
             : ("World", "Nothing selected");
@@ -100,7 +103,9 @@ public sealed partial class InspectorViewModel : ObservableObject
                 break;
             case Area:
                 Fields.Add(ChoiceField.Of("Surface", () => Get<Area>(id)?.Surface ?? default,
-                    v => Set<Area>(id, "surface", a => a with { Surface = v })));
+                    v => Set<Area>(id, "surface", a => a with { Surface = v, WaterLevel = _session.World.LevelForWater(a.Points) })));
+                if (entity is Area { Surface: GroundSurface.Water })
+                    Fields.Add(Number<Area>(id, "Water level", a => a.WaterLevel, (a, v) => a with { WaterLevel = v }, -1000, 1000, 0.5m));
                 Fields.Add(Number<Area>(id, "Layer", a => a.Layer, (a, v) => a with { Layer = (int)v }, -1000, 1000));
                 break;
         }
@@ -137,6 +142,8 @@ public sealed partial class InspectorViewModel : ObservableObject
         T Read<T>(T fallback) where T : PropertyValue => Get<Entity>(id)?.Properties.GetValueOrDefault(name) as T ?? fallback;
         void Write(PropertyValue v) => Set<Entity>(id, $"property {name}", e => e with { Properties = e.Properties.SetItem(name, v) });
     }
+
+    [RelayCommand] private void LevelGround() => _session.LevelUnderSelection();
 
     private bool CanAddProperty =>
         NewPropertyName.Trim() is { Length: > 0 } name && Selected is { } entity && !entity.Properties.ContainsKey(name);

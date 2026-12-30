@@ -27,7 +27,11 @@
     <Style Selector="ListBoxItem:selected TextBlock.muted">
       <Setter Property="Foreground" Value="#f4f0ff" />
     </Style>
-    <Style Selector="Button.bar, ToggleButton.bar">
+    <!-- Clicking the toolbar leaves the focus on the map, so that its shortcuts keep working. -->
+    <Style Selector="Border.toolbar :is(Button)">
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="Button.bar">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="10,6" />
       <Setter Property="CornerRadius" Value="6" />

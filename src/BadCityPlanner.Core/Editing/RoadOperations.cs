@@ -22,8 +22,8 @@ public static class RoadOperations
     /// </summary>
     public static string NodeAt(this WorldEdit edit, Vector3 position, float snapDistance)
     {
-        var node = edit.All<RoadNode>().MinBy(n => Vector3.DistanceSquared(n.Position, position));
-        if (node is not null && Vector3.Distance(node.Position, position) <= snapDistance) return node.Id;
+        var node = edit.All<RoadNode>().MinBy(n => Vector2.DistanceSquared(n.Position.Flat(), position.Flat()));
+        if (node is not null && Vector2.Distance(node.Position.Flat(), position.Flat()) <= snapDistance) return node.Id;
 
         var hit = edit.All<Road>()
             .Select(road => (Road: road, Hit: edit.CurveOf(road).Closest(position)))
@@ -37,7 +37,7 @@ public static class RoadOperations
     {
         var edit = new WorldEdit(world);
         var node = edit.Get<RoadNode>(edit.NodeAt(position, snapDistance));
-        return node.Position == position ? null : node.Position;
+        return node.Position.Flat() == position.Flat() ? null : node.Position;
     }
 
     /// <summary>
@@ -69,10 +69,12 @@ public static class RoadOperations
     /// <summary>
     /// Builds a straight road between two nodes, with a junction wherever it crosses another road.
     /// <paramref name="style"/> supplies lanes, widths and so on; its ID and ends are ignored.
+    /// Returns the IDs of the new roads.
     /// </summary>
-    public static void Connect(this WorldEdit edit, string fromId, string toId, Road style)
+    public static List<string> Connect(this WorldEdit edit, string fromId, string toId, Road style)
     {
-        if (fromId == toId) return;
+        var built = new List<string>();
+        if (fromId == toId) return built;
         Vector3 from = edit.Get<RoadNode>(fromId).Position, to = edit.Get<RoadNode>(toId).Position;
 
         var stops = new List<(float T, string NodeId)> { (0, fromId), (1, toId) };
@@ -95,11 +97,14 @@ public static class RoadOperations
         foreach (var (a, b) in stops.Zip(stops.Skip(1)))
         {
             if (AreConnectedStraight(edit, a.NodeId, b.NodeId)) continue;
+            var id = EntityId.New<Road>();
+            built.Add(id);
             edit.Put(style with
             {
-                Id = EntityId.New<Road>(), StartNode = a.NodeId, EndNode = b.NodeId, StartHandle = null, EndHandle = null
+                Id = id, StartNode = a.NodeId, EndNode = b.NodeId, StartHandle = null, EndHandle = null
             });
         }
+        return built;
     }
 
     private static bool AreConnectedStraight(WorldEdit edit, string a, string b) => edit.All<Road>().Any(r =>
@@ -108,7 +113,7 @@ public static class RoadOperations
 
     private static string AddNode(WorldEdit edit, Vector3 position)
     {
-        var node = new RoadNode { Id = EntityId.New<RoadNode>(), Position = position };
+        var node = new RoadNode { Id = EntityId.New<RoadNode>(), Position = edit.Ground.Drop(position) };
         edit.Put(node);
         return node.Id;
     }

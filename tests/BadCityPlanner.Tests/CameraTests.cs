@@ -26,7 +26,7 @@ public class CameraTests
         var camera = Create(topDown);
         var pixel = new Point(200, 450);
         var before = camera.RayAt(pixel).HitGround()!.Value;
-        camera.Zoom(pixel, 5);
+        camera.Zoom(before, pixel, 5);
         Assert.True(Vector3.Distance(before, camera.RayAt(pixel).HitGround()!.Value) < 0.1f);
     }
 

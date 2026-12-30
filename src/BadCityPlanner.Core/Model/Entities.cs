@@ -60,11 +60,16 @@ public sealed record Road : Entity
 
 public enum GroundSurface { Grass, Sand, Concrete, Dirt, Water }
 
-/// <summary>A flat polygon painted on the ground. Higher layers cover lower ones.</summary>
+/// <summary>
+/// A polygon painted on the ground, following its shape. Higher layers cover lower ones.
+/// Water is the exception: it stays level, and ground above the water level sticks out.
+/// </summary>
 public sealed record Area : Entity
 {
     public GroundSurface Surface { get; init; }
     public int Layer { get; init; }
+    /// <summary>Height of the surface. Only used by water.</summary>
+    public float WaterLevel { get; init; }
     /// <summary>Outline as X/Z pairs, without repeating the first point.</summary>
     public ImmutableArray<Vector2> Points { get; init; } = [];
 }

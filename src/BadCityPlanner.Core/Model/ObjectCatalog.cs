@@ -22,13 +22,15 @@ public sealed record ObjectType(
 /// <summary>The object types that can be placed. Add a line here to get a new one in the palette.</summary>
 public static class ObjectCatalog
 {
+    public const string Buildings = "Buildings";
+
     public static ImmutableArray<ObjectType> Types { get; } =
     [
-        new("building.house", "House", "Buildings", ObjectShape.House, new(10, 7, 12), "#d9a77f"),
-        new("building.shop", "Shop", "Buildings", ObjectShape.Building, new(14, 6, 12), "#5fb7b0"),
-        new("building.apartments", "Apartments", "Buildings", ObjectShape.Building, new(20, 24, 16), "#e08fa0"),
-        new("building.tower", "Tower", "Buildings", ObjectShape.Building, new(26, 70, 26), "#7f9cc9"),
-        new("building.warehouse", "Warehouse", "Buildings", ObjectShape.Box, new(34, 10, 22), "#9a9488"),
+        new("building.house", "House", Buildings, ObjectShape.House, new(10, 7, 12), "#d9a77f"),
+        new("building.shop", "Shop", Buildings, ObjectShape.Building, new(14, 6, 12), "#5fb7b0"),
+        new("building.apartments", "Apartments", Buildings, ObjectShape.Building, new(20, 24, 16), "#e08fa0"),
+        new("building.tower", "Tower", Buildings, ObjectShape.Building, new(26, 70, 26), "#7f9cc9"),
+        new("building.warehouse", "Warehouse", Buildings, ObjectShape.Box, new(34, 10, 22), "#9a9488"),
 
         new("nature.tree", "Tree", "Nature", ObjectShape.Tree, new(6, 9, 6), "#4f8f46"),
         new("nature.palm", "Palm", "Nature", ObjectShape.Palm, new(6, 11, 6), "#5fa653"),

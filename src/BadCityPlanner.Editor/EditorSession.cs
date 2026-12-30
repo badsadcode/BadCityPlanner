@@ -5,7 +5,8 @@ using BadCityPlanner.Core.Storage;
 
 namespace BadCityPlanner.Editor;
 
-public enum Tool { Select, Place, Road, Area, Note }
+public enum Tool { Select, Place, Road, Area, Terrain, Note }
+public enum TerrainMode { Raise, Lower, Smooth, Flatten }
 
 /// <summary>
 /// The open world plus everything the tools share: selection, active tool and its options.
@@ -29,6 +30,13 @@ public sealed class EditorSession
     public ObjectType PlaceType { get; set; } = ObjectCatalog.Types[0];
     public Road RoadStyle { get; set; } = RoadPreset.All[0].Style;
     public GroundSurface AreaSurface { get; set; } = GroundSurface.Water;
+    /// <summary>Whether new buildings and roads get level ground.</summary>
+    public bool LevelGround { get; set; } = true;
+    public TerrainMode TerrainMode { get; set; }
+    /// <summary>Brush radius in metres.</summary>
+    public float BrushRadius { get; set; } = 30;
+    /// <summary>Metres per second when raising; smoothing and flattening use it as a speed too.</summary>
+    public float BrushStrength { get; set; } = 10;
     public bool SnapToGrid { get; set; } = true;
     public float GridSize { get; set; } = 1;
 
@@ -110,6 +118,8 @@ public sealed class EditorSession
     }
 
     public void RotateSelection(float degrees) => Edit("Rotate", e => e.Rotate(_selection, degrees));
+
+    public void LevelUnderSelection() => Edit("Level ground", e => e.LevelUnder(_selection));
 
     public void AddNote(Vector3 position, string? target)
     {

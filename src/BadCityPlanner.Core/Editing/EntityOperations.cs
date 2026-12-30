@@ -7,7 +7,10 @@ namespace BadCityPlanner.Core.Editing;
 /// <summary>Edits that work on any mix of selected entities.</summary>
 public static class EntityOperations
 {
-    /// <summary>Moves entities. Roads take their nodes along, and attached notes follow their target.</summary>
+    /// <summary>
+    /// Moves entities. They keep their height above the ground, roads take their nodes along,
+    /// and attached notes follow their target.
+    /// </summary>
     public static void Move(this WorldEdit edit, IEnumerable<string> ids, Vector3 delta)
     {
         var moving = ids.ToHashSet();
@@ -20,15 +23,21 @@ public static class EntityOperations
         foreach (var note in edit.All<Note>())
             if (note.Target is not null && moving.Contains(note.Target)) moving.Add(note.Id);
 
-        foreach (var id in moving)
+        // Look everything up before moving anything: notes need to know where their target was.
+        var ground = edit.Ground;
+        var entities = moving.Select(id => edit.TryGet<Entity>(id, out var entity) ? entity : null).ToList();
+        var objects = entities.OfType<WorldObject>().ToDictionary(o => o.Id);
+        foreach (var entity in entities)
         {
-            if (!edit.TryGet<Entity>(id, out var entity)) continue;
+            if (entity is null) continue;
             edit.Put(entity switch
             {
-                WorldObject o => o with { Position = o.Position + delta },
-                RoadNode n => n with { Position = n.Position + delta },
+                WorldObject o => o with { Position = Follow(ground, o.Position, delta) },
+                RoadNode n => n with { Position = Follow(ground, n.Position, delta) },
                 Area a => a with { Points = [.. a.Points.Select(p => p + delta.Flat())] },
-                Note n => n with { Position = n.Position + delta },
+                Note { Target: { } target } n when objects.TryGetValue(target, out var o) =>
+                    n with { Position = n.Position + Follow(ground, o.Position, delta) - o.Position },
+                Note n => n with { Position = Follow(ground, n.Position, delta) },
                 _ => entity
             });
         }
@@ -76,7 +85,7 @@ public static class EntityOperations
             if (!edit.TryGet<Entity>(id, out var entity)) continue;
             Entity? copy = entity switch
             {
-                WorldObject o => o with { Id = EntityId.New<WorldObject>(), Position = o.Position + offset },
+                WorldObject o => o with { Id = EntityId.New<WorldObject>(), Position = Follow(edit.Ground, o.Position, offset) },
                 Area a => a with { Id = EntityId.New<Area>(), Points = [.. a.Points.Select(p => p + offset.Flat())] },
                 Road r => r with { Id = EntityId.New<Road>(), StartNode = CopyNode(r.StartNode), EndNode = CopyNode(r.EndNode) },
                 _ => null
@@ -91,10 +100,16 @@ public static class EntityOperations
         {
             if (nodeCopies.TryGetValue(id, out var copyId)) return copyId;
             var node = edit.Get<RoadNode>(id);
-            var copy = node with { Id = EntityId.New<RoadNode>(), Position = node.Position + offset };
+            var copy = node with { Id = EntityId.New<RoadNode>(), Position = Follow(edit.Ground, node.Position, offset) };
             edit.Put(copy);
             return nodeCopies[id] = copy.Id;
         }
+    }
+
+    private static Vector3 Follow(Ground ground, Vector3 position, Vector3 delta)
+    {
+        var moved = position + delta;
+        return moved with { Y = moved.Y + ground.Height(moved) - ground.Height(position) };
     }
 
     private static float NormalizeDegrees(float degrees) => (degrees % 360 + 360) % 360;

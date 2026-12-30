@@ -60,6 +60,7 @@ internal static class Shaders
         in vec3 vWorld;
         in vec4 vColor;
         uniform float uGridOpacity;
+        uniform float uContourStep;
         out vec4 oColor;
 
         // Fades out when lines get closer than a few pixels, which avoids shimmering.
@@ -81,6 +82,15 @@ internal static class Shaders
             if (vColor.a > 0.5) {
                 float lines = max(grid(p, 10.0) * 0.45, grid(p, 100.0));
                 color = mix(color, vec3(1.0), lines * uGridOpacity);
+            }
+            if (uContourStep > 0.0 && vColor.a > 0.5 && vColor.a < 1.5) {
+                float level = vWorld.y / uContourStep, width = fwidth(level);
+                // Not at zero: that is where hills fade into flat ground, and the line would be ragged.
+                if (width < 0.4 && abs(vWorld.y) > uContourStep * 0.5) {
+                    width = max(width, 1e-5);
+                    float line = 1.0 - min(abs(fract(level - 0.5) - 0.5) / width, 1.0);
+                    color = mix(color, vec3(0.12, 0.08, 0.18), line * 0.6);
+                }
             }
             oColor = vec4(fogged(color, vWorld), 1.0);
         }

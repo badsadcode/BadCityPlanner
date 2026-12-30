@@ -17,10 +17,12 @@ public sealed record LoadResult(World World, IReadOnlyList<string> Warnings);
 /// <summary>Reads and writes a world folder. The layout is described in docs/world-format.md.</summary>
 public static partial class WorldStore
 {
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
+    private const int OldestFormatVersion = 1;
     public const string WorldFileName = "world.json";
     private const string NotesFileName = "notes.json";
     private const string TilesFolder = "tiles";
+    private const string TerrainFolder = "terrain";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -37,7 +39,7 @@ public static partial class WorldStore
         Converters =
         {
             new JsonStringEnumConverter(JsonNamingPolicy.CamelCase),
-            new Vector2Converter(), new Vector3Converter(), new PropertyBagConverter()
+            new Vector2Converter(), new Vector3Converter(), new HeightRowConverter(), new PropertyBagConverter()
         }
     };
 
@@ -55,6 +57,11 @@ public static partial class WorldStore
         public List<Area> Areas { get; init; } = [];
     }
 
+    private sealed record TerrainFile
+    {
+        public required List<HeightRow> Heights { get; init; }
+    }
+
     private sealed record NotesFile
     {
         public List<Note> Notes { get; init; } = [];
@@ -65,11 +72,10 @@ public static partial class WorldStore
     /// <summary>Changes whenever a world file is written, by this program or any other.</summary>
     public static string Fingerprint(string folder)
     {
-        var tiles = Path.Combine(folder, TilesFolder);
         string[] paths =
         [
             Path.Combine(folder, WorldFileName), Path.Combine(folder, NotesFileName),
-            .. Directory.Exists(tiles) ? TilePaths(tiles) : []
+            .. TilePaths(folder, TilesFolder), .. TilePaths(folder, TerrainFolder)
         ];
         return string.Join('\n', paths.Select(p => new FileInfo(p)).Where(f => f.Exists)
             .Select(f => $"{f.Name} {f.Length} {f.LastWriteTimeUtc.Ticks}"));
@@ -77,42 +83,50 @@ public static partial class WorldStore
 
     public static void Save(World world, string folder)
     {
-        var tilesPath = Path.Combine(folder, TilesFolder);
-        Directory.CreateDirectory(tilesPath);
-
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var tile in world.Entities.Where(e => e is not Note).GroupBy(e => TileOf(world, e)))
+        Directory.CreateDirectory(Path.Combine(folder, TilesFolder));
+        foreach (var tile in world.Entities.Where(e => e is not (Note or TerrainTile)).GroupBy(e => TileOf(world, e)))
         {
-            var name = $"tile_{tile.Key.X}_{tile.Key.Z}.json";
-            written.Add(name);
-            WriteFile(Path.Combine(tilesPath, name), new TileFile
+            var path = Path.Combine(folder, TilesFolder, $"tile_{tile.Key.X}_{tile.Key.Z}.json");
+            written.Add(path);
+            WriteFile(path, new TileFile
             {
                 Objects = Sorted<WorldObject>(tile), RoadNodes = Sorted<RoadNode>(tile),
                 Roads = Sorted<Road>(tile), Areas = Sorted<Area>(tile)
+            });
+        }
+        foreach (var terrain in world.All<TerrainTile>())
+        {
+            Directory.CreateDirectory(Path.Combine(folder, TerrainFolder));
+            var path = Path.Combine(folder, TerrainFolder, $"terrain_{terrain.X}_{terrain.Z}.json");
+            written.Add(path);
+            WriteFile(path, new TerrainFile
+            {
+                Heights = [.. terrain.Heights.Chunk(TerrainTile.Points).Select(row => new HeightRow(row))]
             });
         }
         WriteFile(Path.Combine(folder, NotesFileName), new NotesFile { Notes = Sorted<Note>(world.Entities) });
         WriteFile(Path.Combine(folder, WorldFileName), new WorldFile { FormatVersion = FormatVersion, World = world.Info });
 
         // Last, so that a crash during a save never loses entities that moved to another tile.
-        foreach (var path in TilePaths(tilesPath))
-            if (!written.Contains(Path.GetFileName(path))) File.Delete(path);
+        foreach (var path in TilePaths(folder, TilesFolder).Concat(TilePaths(folder, TerrainFolder)))
+            if (!written.Contains(path)) File.Delete(path);
     }
 
     public static LoadResult Load(string folder)
     {
         var file = ReadFile<WorldFile>(Path.Combine(folder, WorldFileName));
-        if (file.FormatVersion != FormatVersion)
-            throw new WorldFormatException($"This world uses format version {file.FormatVersion}; this editor reads version {FormatVersion}.");
+        if (file.FormatVersion is < OldestFormatVersion or > FormatVersion)
+            throw new WorldFormatException($"This world uses format version {file.FormatVersion}; this editor reads versions {OldestFormatVersion} to {FormatVersion}.");
         if (file.World.TileSize <= 0) throw new WorldFormatException($"{WorldFileName}: tileSize must be above zero.");
 
         var entities = new List<Entity>();
-        var tilesPath = Path.Combine(folder, TilesFolder);
-        foreach (var path in Directory.Exists(tilesPath) ? TilePaths(tilesPath) : [])
+        foreach (var path in TilePaths(folder, TilesFolder))
         {
             var tile = ReadFile<TileFile>(path);
             entities.AddRange([.. tile.Objects, .. tile.RoadNodes, .. tile.Roads, .. tile.Areas]);
         }
+        entities.AddRange(TilePaths(folder, TerrainFolder).Select(ReadTerrain));
         var notesPath = Path.Combine(folder, NotesFileName);
         if (File.Exists(notesPath)) entities.AddRange(ReadFile<NotesFile>(notesPath).Notes);
 
@@ -122,6 +136,16 @@ public static partial class WorldStore
         var world = new World(file.World, entities);
         CheckGeometry(world);
         return new LoadResult(world, FindBrokenReferences(world));
+    }
+
+    private static TerrainTile ReadTerrain(string path)
+    {
+        var rows = ReadFile<TerrainFile>(path).Heights;
+        if (rows.Count != TerrainTile.Points)
+            throw new WorldFormatException($"{Path.GetFileName(path)} needs {TerrainTile.Points} rows of heights, but has {rows.Count}.");
+        var position = TileName().Match(Path.GetFileName(path));
+        return TerrainTile.Create(int.Parse(position.Groups[1].Value), int.Parse(position.Groups[2].Value),
+            [.. rows.SelectMany(r => r.Heights)]);
     }
 
     private static void CheckGeometry(World world)
@@ -168,10 +192,14 @@ public static partial class WorldStore
     private static List<T> Sorted<T>(IEnumerable<Entity> entities) where T : Entity =>
         [.. entities.OfType<T>().OrderBy(e => e.Id, StringComparer.Ordinal)];
 
-    private static IEnumerable<string> TilePaths(string tilesPath) =>
-        Directory.GetFiles(tilesPath).Where(p => TileName().IsMatch(Path.GetFileName(p))).Order(StringComparer.Ordinal);
+    private static IEnumerable<string> TilePaths(string folder, string subfolder)
+    {
+        var path = Path.Combine(folder, subfolder);
+        return !Directory.Exists(path) ? [] :
+            Directory.GetFiles(path).Where(p => TileName().IsMatch(Path.GetFileName(p))).Order(StringComparer.Ordinal);
+    }
 
-    [GeneratedRegex(@"^tile_-?\d+_-?\d+\.json$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:tile|terrain)_(-?\d+)_(-?\d+)\.json$", RegexOptions.IgnoreCase)]
     private static partial Regex TileName();
 
     private static void WriteFile<T>(string path, T content)

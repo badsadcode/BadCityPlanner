@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window, IDialogs
         Map.ViewModeChanged += () => (Map.Camera.TopDown ? View2D : View3D).IsChecked = true;
         View2D.IsCheckedChanged += (_, _) => Map.SetTopDown(View2D.IsChecked == true);
         GridToggle.IsCheckedChanged += (_, _) => Map.ShowGrid = GridToggle.IsChecked == true;
+        session.Opened += () => Map.Focus();
         // After picking a tool, its shortcuts and Esc should work right away.
         ToolList.SelectionChanged += (_, _) => Map.Focus();
         session.NoteCreated += () => Dispatcher.UIThread.Post(
