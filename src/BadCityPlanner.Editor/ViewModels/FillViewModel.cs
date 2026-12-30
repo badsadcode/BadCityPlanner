@@ -74,9 +74,6 @@ public sealed partial class FillViewModel : ObservableObject
         {
             if (value is null || value.Pattern == Fill.Settings.Pattern) return;
             Fill.Change(Fill.Settings with { Pattern = value.Pattern });
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsAlongRoads));
-            Refresh();
         }
     }
     public bool IsAlongRoads => Fill.Settings.Pattern == FillPattern.AlongRoads;
@@ -114,6 +111,9 @@ public sealed partial class FillViewModel : ObservableObject
     {
         if (!ReferenceEquals(_shownLibrary, _session.Library)) ShowItems();
         CanAdjust = Fill.CanAdjust;
+        // The grid tool sets it too.
+        OnPropertyChanged(nameof(Pattern));
+        OnPropertyChanged(nameof(IsAlongRoads));
         var mix = Fill.FullSettings.Mix;
         Status = !CanAdjust ? mix.IsEmpty ? "Tick what to fill with, then draw an outline." : "Draw an outline to fill it."
             : mix.IsEmpty ? "Tick what to fill with."

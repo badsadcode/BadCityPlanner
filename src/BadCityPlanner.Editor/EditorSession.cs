@@ -20,6 +20,7 @@ public sealed class EditorSession
     public EditorSession()
     {
         Fill = new FillTool(this);
+        Grid = new GridTool(this);
         Open(new World(), null);
     }
 
@@ -32,6 +33,13 @@ public sealed class EditorSession
 
     public Tool Tool { get; private set; }
     public FillTool Fill { get; }
+    public GridTool Grid { get; }
+    /// <summary>Whether the road tool makes grids inside outlines instead of single roads.</summary>
+    public bool DrawsGrid { get; private set; }
+    /// <summary>Whether the active tool wants an outline.</summary>
+    public bool DrawsOutline => Tool is Tool.Area or Tool.Fill || Tool == Tool.Road && DrawsGrid;
+    /// <summary>The tool whose last result can still be adjusted, if any.</summary>
+    public OutlineTool? Adjusting => Fill.CanAdjust ? Fill : Grid.CanAdjust ? Grid : null;
     public Library Library => World.Info.Library;
     // What is chosen is remembered by key, so that it survives changes to the library.
     public string PlaceKey { get; set; } = "";
@@ -86,7 +94,7 @@ public sealed class EditorSession
         Folder = folder;
         _fingerprint = folder is null ? null : WorldStore.Fingerprint(folder);
         _selection.Clear();
-        Fill.Stop();
+        StopAdjusting();
         WorldVersion++;
         world.Changed += () =>
         {
@@ -134,8 +142,32 @@ public sealed class EditorSession
     {
         if (Tool == tool) return;
         Tool = tool;
-        Fill.Stop();
+        StopAdjusting();
         NotifyChanged();
+    }
+
+    public void SetDrawsGrid(bool drawsGrid)
+    {
+        if (DrawsGrid == drawsGrid) return;
+        DrawsGrid = drawsGrid;
+        StopAdjusting();
+        NotifyChanged();
+    }
+
+    /// <summary>What the outline tools built last stays as it is.</summary>
+    public void StopAdjusting()
+    {
+        Fill.Stop();
+        Grid.Stop();
+    }
+
+    /// <summary>Goes on to line the roads of the last grid with objects.</summary>
+    public void FillGrid()
+    {
+        var outline = Grid.Outline;
+        SetTool(Tool.Fill);
+        Fill.Change(Fill.Settings with { Pattern = FillPattern.AlongRoads });
+        Fill.Start(outline);
     }
 
     /// <summary>Fills an area that is there already, with the settings of the fill tool.</summary>

@@ -76,6 +76,10 @@
         </ListBox>
         <DockPanel Grid.Row="1" Margin="0,10,0,0">
         <StackPanel DockPanel.Dock="Top" IsVisible="{Binding IsDrawingRoad}" Margin="8,0,8,10" Spacing="4">
+          <TextBlock Classes="muted" Text="Draw" />
+          <ComboBox ItemsSource="{x:Static vm:MainViewModel.RoadDrawings}" SelectedItem="{Binding RoadDrawing}" HorizontalAlignment="Stretch" />
+          <ed:GridPanel DataContext="{Binding Grid}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).IsDrawingGrid}" Margin="0,4,0,0" />
+          <StackPanel IsVisible="{Binding IsDrawingSingleRoads}" Spacing="4">
           <TextBlock Classes="muted" Text="Build as" />
           <ComboBox ItemsSource="{x:Static vm:MainViewModel.RoadStructures}" SelectedItem="{Binding RoadStructure}" HorizontalAlignment="Stretch" />
           <StackPanel IsVisible="{Binding IsBuildingBridge}" Spacing="4">
@@ -90,6 +94,7 @@
           </StackPanel>
           <NumericUpDown Value="{Binding PointHeight}" Minimum="0" Maximum="{x:Static vm:MainViewModel.MaxPointHeight}" FormatString="0.##"
                          IsVisible="{Binding IsBuildingRaised}" ToolTip.Tip="PageUp and PageDown change this while you draw" />
+          </StackPanel>
         </StackPanel>
         <CheckBox DockPanel.Dock="Top" Content="Level the ground" IsChecked="{Binding LevelGround}" IsVisible="{Binding CanLevelNew}" Margin="8,0,0,6"
                   ToolTip.Tip="Make the ground fit new buildings and roads" />

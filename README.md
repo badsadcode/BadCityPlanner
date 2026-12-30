@@ -74,6 +74,18 @@ As long as the outline is visible you can change every setting, or press Shuffle
 whole fill at once. Afterwards everything in it is an ordinary object. "Avoid obstacles" keeps roads, water and other
 objects free. One fill places at most 5000 objects.
 
+## Road grids
+
+With the road tool, pick **Grid in an outline** under *Draw*, choose a type of road and draw an outline.
+
+- *Width* and *Depth* are the size of the blocks between the roads, stretched a little to fit. Width runs along the
+  longest side of the outline; *Turn* changes that. *Vary size* makes the blocks different, and Shuffle picks others.
+- The grid joins the roads that are there already and uses them instead of building next to them. The corners you click
+  snap to roads. Bridges and tunnels are left alone.
+- "Avoid obstacles" leaves out roads that would run into water or objects. There are never dead ends.
+- As long as the outline is visible you can change every setting, and the type of road. Undo removes the whole grid.
+- **Fill…** goes on to line the new roads with objects, using the [fill tool](#fill).
+
 ## Bridges and tunnels
 
 With the road tool, pick **Bridge** or **Tunnel** under *Build as* and click point after point as usual.

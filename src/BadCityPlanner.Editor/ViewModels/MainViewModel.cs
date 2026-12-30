@@ -78,7 +78,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private SurfaceItem[] _surfaces = [];
     [ObservableProperty] private string _notesTitle = "";
     [ObservableProperty] private NoteItem? _selectedNote;
-    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isFilling, _isShapingTerrain, _usesLibrary, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
+    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingGrid, _isDrawingSingleRoads, _isDrawingArea, _isFilling, _isShapingTerrain, _usesLibrary, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
 
     public MainViewModel(EditorSession session, IDialogs dialogs)
     {
@@ -86,6 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
         _dialogs = dialogs;
         Inspector = new InspectorViewModel(session);
         Fill = new FillViewModel(session);
+        Grid = new GridViewModel(session);
         session.Changed += Refresh;
         Refresh();
     }
@@ -93,6 +94,7 @@ public sealed partial class MainViewModel : ObservableObject
     public EditorSession Session { get; }
     public InspectorViewModel Inspector { get; }
     public FillViewModel Fill { get; }
+    public GridViewModel Grid { get; }
     public ObservableCollection<NoteItem> Notes { get; } = [];
 
     public static ToolItem[] Tools { get; } =
@@ -135,7 +137,12 @@ public sealed partial class MainViewModel : ObservableObject
     public RoadItem? SelectedRoadType
     {
         get => RoadTypes.FirstOrDefault(r => r.Type == Session.RoadType);
-        set { if (value is not null) Session.RoadKey = value.Type.Key; }
+        set
+        {
+            if (value is null || value.Type == Session.RoadType) return;
+            Session.RoadKey = value.Type.Key;
+            Session.Grid.Update();
+        }
     }
     public SurfaceItem? SelectedSurface
     {
@@ -146,6 +153,12 @@ public sealed partial class MainViewModel : ObservableObject
     {
         get => TerrainModes.First(m => m.Mode == Session.TerrainMode);
         set { if (value is not null) Session.TerrainMode = value.Mode; }
+    }
+    public static string[] RoadDrawings { get; } = ["Point by point", "Grid in an outline"];
+    public string? RoadDrawing
+    {
+        get => RoadDrawings[Session.DrawsGrid ? 1 : 0];
+        set { if (value is not null) Session.SetDrawsGrid(value == RoadDrawings[1]); }
     }
     public static RoadStructure[] RoadStructures { get; } = Enum.GetValues<RoadStructure>();
     public RoadStructure RoadStructure
@@ -181,6 +194,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Session.LevelGround = value;
             Session.Fill.Update();
+            Session.Grid.Update();
         }
     }
     public bool SnapToGrid { get => Session.SnapToGrid; set => Session.SnapToGrid = value; }
@@ -200,6 +214,8 @@ public sealed partial class MainViewModel : ObservableObject
         StatusText = $"{world.All<WorldObject>().Count()} objects   {world.All<Road>().Count()} roads   {world.All<Area>().Count()} areas";
         IsPlacing = Session.Tool == Tool.Place;
         IsDrawingRoad = Session.Tool == Tool.Road;
+        IsDrawingGrid = IsDrawingRoad && Session.DrawsGrid;
+        IsDrawingSingleRoads = IsDrawingRoad && !Session.DrawsGrid;
         IsDrawingArea = Session.Tool == Tool.Area;
         IsFilling = Session.Tool == Tool.Fill;
         IsShapingTerrain = Session.Tool == Tool.Terrain;
@@ -208,10 +224,10 @@ public sealed partial class MainViewModel : ObservableObject
         IsBuildingBridge = Session.RoadStructure == RoadStructure.Bridge;
         IsBuildingTunnel = Session.RoadStructure == RoadStructure.Tunnel;
         IsBuildingRaised = IsBuildingBridge || IsBuildingTunnel;
-        CanLevelNew = IsPlacing || IsDrawingRoad && !IsBuildingRaised || IsFilling;
+        CanLevelNew = IsPlacing || IsDrawingGrid || IsDrawingSingleRoads && !IsBuildingRaised || IsFilling;
         OnPropertyChanged(nameof(PointHeight));
         OnPropertyChanged(nameof(BrushRadius));
-        Hint = SelectedTool!.Hint;
+        Hint = IsDrawingGrid ? "Click the corners of the outline. They snap to roads. Click the first one again, or press Enter, to finish. Esc keeps the result." : SelectedTool!.Hint;
         RefreshNotes();
         OnPropertyChanged(nameof(SelectedTool));
         OnPropertyChanged(nameof(UndoTip));

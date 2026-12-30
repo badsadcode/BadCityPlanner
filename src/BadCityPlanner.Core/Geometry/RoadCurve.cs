@@ -57,7 +57,8 @@ public readonly record struct RoadCurve(Vector3 P0, Vector3 P1, Vector3 P2, Vect
         {
             Vector2 start = points[i].Flat(), piece = points[i + 1].Flat() - start;
             var cross = Cross(line, piece);
-            if (Math.Abs(cross) < 1e-6f) continue;
+            // Compared to the lengths: roads that continue each other would otherwise cross somewhere because of rounding.
+            if (Math.Abs(cross) <= 1e-4f * line.Length() * piece.Length()) continue;
             var lineT = Cross(start - origin, piece) / cross;
             var pieceT = Cross(start - origin, line) / cross;
             var isLast = i == points.Length - 2;

@@ -84,15 +84,15 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
 
     private void DrawPreview(DrawingContext context)
     {
-        if (Session.Fill.CanAdjust)
-            DrawOnGround(context, ThinPen, [.. Session.Fill.Outline.Append(Session.Fill.Outline[0]).Select(p => p.Lift())]);
+        if (Session.Adjusting is { Outline: var outline })
+            DrawOnGround(context, ThinPen, [.. outline.Append(outline[0]).Select(p => p.Lift())]);
         if (view.Cursor3D is not { } cursor) return;
         switch (Session.Tool)
         {
             case Tool.Place:
                 if (Session.PlaceType is { } type) DrawBox(context, PreviewPen, type.Create(cursor, view.PlaceRotation));
                 break;
-            case Tool.Road:
+            case Tool.Road when !Session.DrawsGrid:
                 var half = Session.NewRoad.GetWidth() / 2;
                 if (HeightNote(cursor).Length == 0) DrawOnGround(context, PreviewPen, Circle(cursor, half));
                 else
@@ -114,7 +114,7 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
                 DrawOnGround(context, ThinPen, Circle(cursor, Session.BrushRadius / 2));
                 DrawLabel(context, cursor, $"{cursor.Y:0.0} m high");
                 break;
-            case Tool.Area or Tool.Fill:
+            case var _ when Session.DrawsOutline:
                 DrawOnGround(context, PreviewPen, [.. view.AreaPoints.Select(p => p.Lift()), cursor]);
                 foreach (var point in view.AreaPoints)
                     if (Camera.Project(Session.World.Ground.Drop(point)) is { } corner)
