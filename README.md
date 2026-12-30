@@ -4,7 +4,8 @@ A world editor for any game and any game engine. Block out hills, roads,
 buildings, water and props in 2D or 3D, and pin notes to anything that still needs work.
 Worlds are saved as readable JSON that a game, a script or an AI can use.
 
-It is a layout tool: boxes mark where things go, and real models replace them later.
+It is a layout tool. Start with the simple shapes that are built in, and add your own object types and 3D models
+whenever you have them.
 
 ## Run it
 
@@ -38,8 +39,26 @@ Press **Sample** for an island to play with. Run the tests with `dotnet test`.
 | Ctrl+Z / Ctrl+Y | Undo, redo |
 | Ctrl+S, F5 | Save, read the files again |
 | Ctrl+E | Export as glTF |
+| Ctrl+L | Edit the library |
 
 Select a road to bend it with its round handles. Roads that cross get a junction.
+
+## Library
+
+Every world has its own library: the objects you can place, the surfaces for ground and roads, and the road types.
+Nothing in it is special, so change or delete what you do not need. Press **Library** (Ctrl+L) to edit it.
+
+- **Add models** makes an object type of each `.glb` file, in its real size. You can also give a model to a type that
+  you already use: everything placed so far changes with it.
+- Types can have custom properties, which every new object gets.
+- Objects follow their type when you change it, except for what you changed on the object itself.
+- **Save library as** writes the library to a folder. **Add library** takes over one of those, or the one of another
+  world: pick its `library.json`.
+- Nothing changes before **Apply**, and undo takes it back.
+
+Models must be binary glTF (`.glb`) with their textures inside and without Draco or meshopt compression. They
+stand on the middle of their base, wherever their origin is. The editor shows their colours and textures in simple
+lighting; exports contain the full materials.
 
 ## Bridges and tunnels
 
@@ -77,7 +96,7 @@ The file works in any engine that reads glTF. As an optional extra for Godot, th
 ## Code
 
 - `src/BadCityPlanner.Core`: world model, edits with undo, road network, file format. No UI; games and exporters can use it.
-- `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `Export` writes glTF; `ViewModels` run the panels.
+- `src/BadCityPlanner.Editor`: the Avalonia app. `EditorSession` is the shared state; `Viewport` draws with OpenGL and handles the tools; `Models` reads `.glb` files; `Export` writes glTF; `ViewModels` run the panels.
 - `tests/BadCityPlanner.Tests`
 - `godot`: optional, nothing else depends on it: the add-on that completes exported worlds in Godot, and a test drive.
 

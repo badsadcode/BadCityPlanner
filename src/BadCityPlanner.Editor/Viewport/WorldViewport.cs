@@ -288,12 +288,12 @@ public sealed class WorldViewport : Panel
                 _drag = new BrushDrag(this, position, invert: modifiers.HasFlag(KeyModifiers.Shift));
                 break;
             case Tool.Place:
-                var type = Session.PlaceType;
+                if (Session.PlaceType is not { } type) break;
                 var obj = type.Create(position, PlaceRotation);
-                Session.Edit($"Place {type.DisplayName.ToLowerInvariant()}", e =>
+                Session.Edit($"Place {type.Name.ToLowerInvariant()}", e =>
                 {
                     e.Put(obj);
-                    if (Session.LevelGround && type.Category == ObjectCatalog.Buildings && e.Ground.Carries(position)) e.LevelUnder([obj.Id]);
+                    if (Session.LevelGround && type.LevelGround && e.Ground.Carries(position)) e.LevelUnder([obj.Id]);
                 });
                 break;
             case Tool.Road when clickCount > 1:
@@ -345,7 +345,7 @@ public sealed class WorldViewport : Panel
             var layer = Session.World.All<Area>().Select(a => a.Layer + 1).DefaultIfEmpty(0).Max();
             var area = new Area
             {
-                Id = EntityId.New<Area>(), Surface = Session.AreaSurface, Layer = layer, Points = [.. AreaPoints],
+                Id = EntityId.New<Area>(), Surface = Session.AreaSurface.Key, Layer = layer, Points = [.. AreaPoints],
                 WaterLevel = Session.World.LevelForWater(AreaPoints)
             };
             Session.Edit("Draw area", e => e.Put(area));

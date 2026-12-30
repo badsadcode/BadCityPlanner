@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
+using BadCityPlanner.Editor.Models;
 using Silk.NET.OpenGL;
 
 namespace BadCityPlanner.Editor.Viewport;
@@ -13,12 +14,14 @@ public sealed class GlScene : OpenGlControlBase
 {
     private GL _gl = null!;
     private uint _emptyVao, _solidVao, _solidBuffer, _instanceBuffer;
-    private uint _skyProgram, _copyProgram, _flatProgram, _solidProgram;
+    private uint _skyProgram, _copyProgram, _flatProgram, _solidProgram, _modelProgram;
     private uint _sampledFrame, _colorBuffer, _depthBuffer, _resolvedFrame, _resolvedTexture;
     private PixelSize _frameSize;
     private FlatBuffer _flat = null!;
     private readonly Dictionary<SolidMesh, (int First, uint Count)> _meshRanges = [];
     private readonly Dictionary<SolidMesh, (int First, uint Count)> _instanceRanges = [];
+    private readonly Dictionary<Model, ModelBuffer> _models = [];
+    private readonly Dictionary<string, int> _modelUniforms = [];
     private SceneGeometry? _pendingGeometry, _geometry;
 
     public Camera Camera { get; set; } = new();
@@ -44,6 +47,8 @@ public sealed class GlScene : OpenGlControlBase
         _copyProgram = Compile(header, Shaders.FullscreenVertex, Shaders.CopyFragment);
         _flatProgram = Compile(header, Shaders.FlatVertex, Shaders.FlatFragment);
         _solidProgram = Compile(header, Shaders.SolidVertex, Shaders.SolidFragment);
+        _modelProgram = Compile(header, Shaders.ModelVertex, Shaders.ModelFragment);
+        _modelUniforms.Clear();
 
         _emptyVao = _gl.GenVertexArray();
         _flat = new FlatBuffer(_gl);
@@ -59,7 +64,9 @@ public sealed class GlScene : OpenGlControlBase
         foreach (var buffer in new[] { _solidBuffer, _instanceBuffer }) _gl.DeleteBuffer(buffer);
         foreach (var vao in new[] { _emptyVao, _solidVao }) _gl.DeleteVertexArray(vao);
         _flat.Delete();
-        foreach (var program in new[] { _skyProgram, _copyProgram, _flatProgram, _solidProgram }) _gl.DeleteProgram(program);
+        foreach (var model in _models.Values) model.Delete();
+        _models.Clear();
+        foreach (var program in new[] { _skyProgram, _copyProgram, _flatProgram, _solidProgram, _modelProgram }) _gl.DeleteProgram(program);
     }
 
     protected override void OnOpenGlRender(GlInterface glInterface, int targetFrame)
@@ -93,6 +100,7 @@ public sealed class GlScene : OpenGlControlBase
         _gl.Enable(EnableCap.DepthTest);
         UseWorldProgram(_solidProgram);
         DrawSolids();
+        DrawModels();
         _gl.Disable(EnableCap.DepthTest);
 
         // Resolve into our own texture first: a direct resolve needs identical pixel formats, and we do not pick the target's.
@@ -201,9 +209,34 @@ public sealed class GlScene : OpenGlControlBase
         }
     }
 
+    private void DrawModels()
+    {
+        if (_models.Count == 0) return;
+        UseWorldProgram(_modelProgram);
+        _gl.ActiveTexture(TextureUnit.Texture0);
+        _gl.Uniform1(UniformOf("uImage"), 0);
+        foreach (var model in _models.Values) model.Draw(UniformOf);
+
+        int UniformOf(string name)
+        {
+            if (!_modelUniforms.TryGetValue(name, out var location)) _modelUniforms[name] = location = Location(_modelProgram, name);
+            return location;
+        }
+    }
+
     private void Upload(SceneGeometry geometry)
     {
         _flat.Update(geometry.Flat);
+        foreach (var gone in _models.Keys.Where(m => !geometry.Models.ContainsKey(m)).ToList())
+        {
+            _models[gone].Delete();
+            _models.Remove(gone);
+        }
+        foreach (var (model, places) in geometry.Models)
+        {
+            if (!_models.TryGetValue(model, out var buffer)) _models[model] = buffer = new ModelBuffer(_gl, model);
+            buffer.SetInstances(places);
+        }
         var instances = new List<SolidInstance>();
         foreach (var (mesh, list) in geometry.Solids)
         {

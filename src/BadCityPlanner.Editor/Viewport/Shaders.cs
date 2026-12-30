@@ -18,6 +18,15 @@ internal static class Shaders
         }
         """;
 
+    /// <summary>Sun and sky, shared by everything solid.</summary>
+    private const string Light = """
+        vec3 lit(vec3 color, vec3 normal) {
+            float sun = max(dot(normal, normalize(vec3(0.45, 0.75, 0.35))), 0.0);
+            vec3 ambient = mix(vec3(0.42, 0.38, 0.42), vec3(0.52, 0.55, 0.66), normal.y * 0.5 + 0.5);
+            return color * (ambient + sun * vec3(0.62, 0.55, 0.46));
+        }
+        """;
+
     public const string FullscreenVertex = """
         out vec2 vUv;
         void main() {
@@ -120,7 +129,7 @@ internal static class Shaders
         }
         """;
 
-    public const string SolidFragment = Fog + "\n" + """
+    public const string SolidFragment = Fog + "\n" + Light + "\n" + """
         in vec3 vWorld;
         in vec3 vNormal;
         in vec3 vLocalNormal;
@@ -139,12 +148,54 @@ internal static class Shaders
                 float fade = 1.0 - smoothstep(0.3, 0.9, max(blur.x, blur.y));
                 color = mix(color, vec3(0.20, 0.27, 0.38), inside.x * inside.y * fade * 0.85);
             }
-            if (vColor.a < 1.5) {
-                float sun = max(dot(normal, normalize(vec3(0.45, 0.75, 0.35))), 0.0);
-                vec3 ambient = mix(vec3(0.42, 0.38, 0.42), vec3(0.52, 0.55, 0.66), normal.y * 0.5 + 0.5);
-                color *= ambient + sun * vec3(0.62, 0.55, 0.46);
-            }
+            if (vColor.a < 1.5) color = lit(color, normal);
             oColor = vec4(fogged(color, vWorld), 1.0);
+        }
+        """;
+
+    public const string ModelVertex = """
+        layout(location = 0) in vec3 aPosition;
+        layout(location = 1) in vec3 aNormal;
+        layout(location = 2) in vec2 aUv;
+        layout(location = 3) in vec4 aColor;
+        layout(location = 4) in mat4 iTransform;
+        uniform mat4 uViewProjection;
+        out vec3 vWorld;
+        out vec3 vNormal;
+        out vec2 vUv;
+        out vec4 vColor;
+        void main() {
+            mat3 m = mat3(iTransform);
+            vec3 squared = vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
+            vec4 world = iTransform * vec4(aPosition, 1.0);
+            vWorld = world.xyz;
+            vNormal = m * (aNormal / squared);
+            vUv = aUv;
+            vColor = aColor;
+            gl_Position = uViewProjection * world;
+        }
+        """;
+
+    public const string ModelFragment = Fog + "\n" + Light + "\n" + """
+        in vec3 vWorld;
+        in vec3 vNormal;
+        in vec2 vUv;
+        in vec4 vColor;
+        uniform vec4 uColor;
+        uniform vec3 uGlow;
+        uniform float uCutoff;
+        uniform float uTwoSided;
+        uniform float uHasTexture;
+        uniform sampler2D uImage;
+        out vec4 oColor;
+
+        void main() {
+            vec4 color = uColor * vColor;
+            if (uHasTexture > 0.5) color *= texture(uImage, vUv);
+            if (color.a < uCutoff) discard;
+            vec3 normal = normalize(vNormal);
+            if (uTwoSided > 0.5 && !gl_FrontFacing) normal = -normal;
+            oColor = vec4(fogged(lit(color.rgb, normal) + uGlow, vWorld), 1.0);
         }
         """;
 }

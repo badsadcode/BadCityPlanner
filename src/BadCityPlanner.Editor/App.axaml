@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BadCityPlanner.Editor.ViewModels"
              x:Class="BadCityPlanner.Editor.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
@@ -8,7 +9,32 @@
     <SolidColorBrush x:Key="LineBrush" Color="#322b46" />
     <SolidColorBrush x:Key="MutedBrush" Color="#a69dbd" />
     <SolidColorBrush x:Key="AccentBrush" Color="#ff5fa2" />
+    <DataTemplate x:Key="FieldRow" DataType="vm:Field">
+      <Grid ColumnDefinitions="96,*,Auto" Margin="0,3">
+        <TextBlock Classes="muted" Text="{Binding Label}" VerticalAlignment="Top" Margin="0,8,8,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+        <ContentControl Grid.Column="1" Content="{Binding}" />
+        <Button Grid.Column="2" Classes="bar" Content="✕" Margin="4,0,0,0" ToolTip.Tip="Remove property"
+                Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" />
+      </Grid>
+    </DataTemplate>
   </Application.Resources>
+  <Application.DataTemplates>
+    <DataTemplate DataType="vm:TextField">
+      <TextBox Text="{Binding Value}" AcceptsReturn="{Binding IsMultiline}" MinHeight="{Binding MinHeight}" TextWrapping="{Binding Wrapping}" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:NumberField">
+      <NumericUpDown Value="{Binding Value}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Increment="{Binding Step}" FormatString="0.###" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:BoolField">
+      <CheckBox IsChecked="{Binding Value}" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ColorField">
+      <ColorPicker Color="{Binding Value}" IsAlphaEnabled="False" IsAlphaVisible="False" HorizontalAlignment="Stretch" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ChoiceField">
+      <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}" HorizontalAlignment="Stretch" />
+    </DataTemplate>
+  </Application.DataTemplates>
   <Application.Styles>
     <FluentTheme DensityStyle="Compact">
       <FluentTheme.Palettes>

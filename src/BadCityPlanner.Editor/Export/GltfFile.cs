@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using BadCityPlanner.Editor.Models;
 
 namespace BadCityPlanner.Editor.Export;
 
@@ -48,11 +49,23 @@ internal sealed class GltfFile
     private const int Float = 5126, UnsignedInt = 5125, VertexData = 34962, IndexData = 34963;
 
     private readonly MemoryStream _data = new();
-    private readonly JsonArray _nodes = [], _meshes = [], _materials = [], _accessors = [], _views = [], _textures = [], _images = [];
-    private readonly Dictionary<string, int> _materialIndex = [];
+    // The lists of the file. The importer adds to them as well.
+    public JsonArray Nodes { get; } = [];
+    public JsonArray Meshes { get; } = [];
+    public JsonArray Materials { get; } = [];
+    public JsonArray Accessors { get; } = [];
+    public JsonArray Views { get; } = [];
+    public JsonArray Textures { get; } = [];
+    public JsonArray Images { get; } = [];
+    public JsonArray Samplers { get; } = [];
 
-    /// <summary>Returns a material by name, adding it when it is new.</summary>
-    /// <param name="name">Unique name.</param>
+    private readonly Dictionary<(string Name, Vector3 Color), int> _materialIndex = [];
+    private readonly HashSet<string> _materialNames = [];
+    private readonly Dictionary<Model, ModelImporter> _models = [];
+    private readonly SortedSet<string> _extensions = new(StringComparer.Ordinal), _requiredExtensions = new(StringComparer.Ordinal);
+
+    /// <summary>Returns a material by name and colour, adding it when it is new.</summary>
+    /// <param name="name">Name to replace it by in an engine. A second one with another colour gets a number.</param>
     /// <param name="color">Colour as on screen (sRGB).</param>
     /// <param name="glows">Whether it shines by itself.</param>
     /// <param name="twoSided">Whether its back is visible.</param>
@@ -60,25 +73,26 @@ internal sealed class GltfFile
     /// <param name="texture">Texture that the colour is multiplied with.</param>
     public int Material(string name, Vector3 color, bool glows = false, bool twoSided = false, float roughness = 0.95f, int? texture = null)
     {
-        if (_materialIndex.TryGetValue(name, out var index)) return index;
+        var key = (name, Vector3.Truncate(color * 255 + new Vector3(0.5f)));
+        if (_materialIndex.TryGetValue(key, out var index)) return index;
         var linear = Linear(color);
         var surface = new JsonObject
         {
             ["baseColorFactor"] = new JsonArray(linear.X, linear.Y, linear.Z, 1), ["metallicFactor"] = 0, ["roughnessFactor"] = roughness
         };
         if (texture is not null) surface["baseColorTexture"] = new JsonObject { ["index"] = texture };
-        var material = new JsonObject { ["name"] = name, ["pbrMetallicRoughness"] = surface };
+        var material = new JsonObject { ["name"] = FreeMaterialName(name), ["pbrMetallicRoughness"] = surface };
         if (glows) material["emissiveFactor"] = Numbers(linear);
         if (twoSided) material["doubleSided"] = true;
-        return _materialIndex[name] = Append(_materials, material);
+        return _materialIndex[key] = Append(Materials, material);
     }
 
     /// <summary>Adds a repeating square texture.</summary>
     public int Texture(string name, int size, Func<int, int, Vector3> pixel)
     {
         var view = AddView(Png(size, pixel), null);
-        Append(_images, new JsonObject { ["name"] = name, ["mimeType"] = "image/png", ["bufferView"] = view });
-        return Append(_textures, new JsonObject { ["name"] = name, ["source"] = _images.Count - 1 });
+        Append(Images, new JsonObject { ["name"] = name, ["mimeType"] = "image/png", ["bufferView"] = view });
+        return Append(Textures, new JsonObject { ["name"] = name, ["source"] = Images.Count - 1 });
     }
 
     /// <summary>Returns null when there is nothing to show.</summary>
@@ -95,14 +109,14 @@ internal sealed class GltfFile
                 ["NORMAL"] = AddAccessor(part.Vertices.Select(v => v.Normal).ToArray(), "VEC3")
             };
             if (part.Vertices.Any(v => v.Uv != default)) attributes["TEXCOORD_0"] = AddAccessor(part.Vertices.Select(v => v.Uv).ToArray(), "VEC2");
-            var indices = Append(_accessors, new JsonObject
+            var indices = Append(Accessors, new JsonObject
             {
                 ["bufferView"] = AddView(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(part.Indices)), IndexData),
                 ["componentType"] = UnsignedInt, ["count"] = part.Indices.Count, ["type"] = "SCALAR"
             });
             primitives.Add(new JsonObject { ["attributes"] = attributes, ["indices"] = indices, ["material"] = material });
         }
-        return primitives.Count == 0 ? null : Append(_meshes, new JsonObject { ["name"] = name, ["primitives"] = primitives });
+        return primitives.Count == 0 ? null : Append(Meshes, new JsonObject { ["name"] = name, ["primitives"] = primitives });
     }
 
     /// <param name="name">Name shown in the engine.</param>
@@ -123,7 +137,18 @@ internal sealed class GltfFile
         }
         if (children is { Count: > 0 }) node["children"] = Numbers(children);
         if (extras is not null) node["extras"] = extras;
-        return Append(_nodes, node);
+        return Append(Nodes, node);
+    }
+
+    /// <summary>Adds the nodes of a model as they are in its file, below a new node that puts the model in place.</summary>
+    public int ModelNode(Model model, Vector3 position, Quaternion rotation, Vector3 scale)
+    {
+        // Meshes, materials and textures are shared by everything that uses the model.
+        if (!_models.TryGetValue(model, out var imported)) _models[model] = imported = new ModelImporter(this, model.Source);
+        var node = Node("Model", position: position, children: imported.AddNodes());
+        if (!rotation.IsIdentity) Nodes[node]!["rotation"] = new JsonArray(rotation.X, rotation.Y, rotation.Z, rotation.W);
+        if (scale != Vector3.One) Nodes[node]!["scale"] = Numbers(scale);
+        return node;
     }
 
     public void Write(Stream output, string sceneName, List<int> roots)
@@ -138,10 +163,12 @@ internal sealed class GltfFile
         // glTF does not allow empty lists.
         foreach (var (key, list) in new[]
                  {
-                     ("nodes", _nodes), ("meshes", _meshes), ("materials", _materials), ("textures", _textures),
-                     ("images", _images), ("accessors", _accessors), ("bufferViews", _views)
+                     ("nodes", Nodes), ("meshes", Meshes), ("materials", Materials), ("textures", Textures), ("samplers", Samplers),
+                     ("images", Images), ("accessors", Accessors), ("bufferViews", Views)
                  })
             if (list.Count > 0) root[key] = list;
+        foreach (var (key, names) in new[] { ("extensionsUsed", _extensions), ("extensionsRequired", _requiredExtensions) })
+            if (names.Count > 0) root[key] = new JsonArray([.. names.Select(n => (JsonNode)n)]);
 
         var json = Encoding.UTF8.GetBytes(root.ToJsonString());
         var padding = -json.Length & 3;
@@ -171,16 +198,37 @@ internal sealed class GltfFile
             ["componentType"] = Float, ["count"] = values.Length, ["type"] = type
         };
         if (range is var (min, max)) (accessor["min"], accessor["max"]) = (Numbers(min), Numbers(max));
-        return Append(_accessors, accessor);
+        return Append(Accessors, accessor);
     }
 
     private int AddView(ReadOnlySpan<byte> bytes, int? target)
     {
-        var view = new JsonObject { ["buffer"] = 0, ["byteOffset"] = _data.Length, ["byteLength"] = bytes.Length };
+        var view = new JsonObject { ["buffer"] = 0, ["byteOffset"] = AppendData(bytes), ["byteLength"] = bytes.Length };
         if (target is not null) view["target"] = target;
+        return Append(Views, view);
+    }
+
+    /// <summary>Returns where the data starts.</summary>
+    public long AppendData(ReadOnlySpan<byte> bytes)
+    {
+        var start = _data.Length;
         _data.Write(bytes);
         while (_data.Length % 4 != 0) _data.WriteByte(0);
-        return Append(_views, view);
+        return start;
+    }
+
+    /// <summary>Engines find materials by name, so every name is there only once.</summary>
+    public string FreeMaterialName(string name)
+    {
+        var free = name;
+        for (var i = 2; !_materialNames.Add(free); i++) free = $"{name} {i}";
+        return free;
+    }
+
+    public void UseExtension(string name, bool required)
+    {
+        _extensions.Add(name);
+        if (required) _requiredExtensions.Add(name);
     }
 
     private static int Append(JsonArray list, JsonNode item)

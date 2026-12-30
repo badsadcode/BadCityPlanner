@@ -24,6 +24,8 @@ public sealed class Camera
     /// <summary>Tells the camera how high the ground is, so that it follows hills and stays out of them.</summary>
     public Func<Vector3, float> GroundHeight { get; set; } = _ => 0;
 
+    public bool FollowsGround { get; set; } = true;
+
     private float Aspect => (float)(ViewSize.Width / Math.Max(1, ViewSize.Height));
     private Vector3 Backward => TopDown
         ? Vector3.UnitY
@@ -76,6 +78,13 @@ public sealed class Camera
         FollowGround();
     }
 
+    /// <summary>Puts the camera at a distance, whatever it was before.</summary>
+    public void Frame(Vector3 target, float distance)
+    {
+        Distance = distance;
+        LookAt(target);
+    }
+
     public void LookAt(Vector3 position)
     {
         Target = position;
@@ -102,7 +111,7 @@ public sealed class Camera
 
     private void FollowGround()
     {
-        if (TopDown) return;
+        if (TopDown || !FollowsGround) return;
         Target = Target with { Y = GroundHeight(Target) };
         var clearance = Eye.Y - GroundHeight(Eye);
         if (clearance < 1.5f) Target += new Vector3(0, 1.5f - clearance, 0);

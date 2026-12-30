@@ -27,9 +27,15 @@ public sealed class EditorSession
     public int WorldVersion { get; private set; }
 
     public Tool Tool { get; private set; }
-    public ObjectType PlaceType { get; set; } = ObjectCatalog.Types[0];
-    public Road RoadStyle { get; set; } = RoadPreset.All[0].Style;
-    public GroundSurface AreaSurface { get; set; } = GroundSurface.Water;
+    public Library Library => World.Info.Library;
+    // What is chosen is remembered by key, so that it survives changes to the library.
+    public string PlaceKey { get; set; } = "";
+    public string RoadKey { get; set; } = "";
+    public string AreaKey { get; set; } = "";
+    /// <summary>What the next object will be, or null when the library has no objects.</summary>
+    public ObjectType? PlaceType => Library.FindObject(PlaceKey) ?? Library.Objects.FirstOrDefault();
+    public RoadType RoadType => Library.Roads.FirstOrDefault(r => r.Key == RoadKey) ?? Library.Roads.FirstOrDefault() ?? new RoadType { Key = "" };
+    public SurfaceType AreaSurface => Library.FindSurface(AreaKey) ?? Library.Surfaces.FirstOrDefault(s => s.Liquid) ?? Library.SurfaceOf(World.Info.BaseSurface);
     public RoadStructure RoadStructure { get; set; }
     /// <summary>Extra height in the middle of new bridges.</summary>
     public float BridgeArch { get; set; } = 6;
@@ -42,9 +48,9 @@ public sealed class EditorSession
     /// <summary>The chosen kind of road, built the chosen way.</summary>
     public Road NewRoad => RoadStructure switch
     {
-        RoadStructure.Bridge => RoadStyle with { Structure = RoadStructure.Bridge, Arch = BridgeArch },
-        RoadStructure.Tunnel => RoadStyle with { Structure = RoadStructure.Tunnel, Arch = -TunnelDip },
-        _ => RoadStyle
+        RoadStructure.Bridge => RoadType.Create() with { Structure = RoadStructure.Bridge, Arch = BridgeArch },
+        RoadStructure.Tunnel => RoadType.Create() with { Structure = RoadStructure.Tunnel, Arch = -TunnelDip },
+        _ => RoadType.Create()
     };
 
     /// <summary>Whether new buildings and roads get level ground.</summary>
@@ -154,19 +160,4 @@ public sealed class EditorSession
 
     public Vector3 Snap(Vector3 position) => !SnapToGrid ? position : new(
         MathF.Round(position.X / GridSize) * GridSize, position.Y, MathF.Round(position.Z / GridSize) * GridSize);
-}
-
-public sealed record RoadPreset(string Name, string Description, Road Style)
-{
-    private static readonly Road Base = new() { Id = "", StartNode = "", EndNode = "" };
-
-    public static RoadPreset[] All { get; } =
-    [
-        new("Street", "2 lanes, pavements", Base),
-        new("Avenue", "4 lanes, pavements", Base with { Lanes = 4 }),
-        new("Highway", "6 lanes", Base with { Lanes = 6, SidewalkWidth = 0 }),
-        new("One-way street", "2 lanes, pavements", Base with { OneWay = true }),
-        new("Country road", "2 lanes", Base with { SidewalkWidth = 0 }),
-        new("Dirt track", "1 lane", Base with { Lanes = 1, SidewalkWidth = 0, Surface = RoadSurface.Dirt }),
-    ];
 }

@@ -5,13 +5,25 @@ using BadCityPlanner.Core.Model;
 
 namespace BadCityPlanner.Editor.Viewport;
 
+/// <param name="Name">Name of the material in exports.</param>
+/// <param name="Color">Colour on screen.</param>
+/// <param name="IsLiquid">Whether it looks wet.</param>
+internal readonly record struct Paint(string Name, Vector3 Color, bool IsLiquid = false)
+{
+    public static Paint Of(SurfaceType surface) => new(surface.Name, WorldColor.Parse(surface.Color), surface.Liquid);
+
+    /// <summary>What lies under a liquid that is the base ground.</summary>
+    public static Paint BedOf(SurfaceType liquid, Library library) => liquid.Bed is { } bed && !library.IsLiquid(bed)
+        ? Of(library.SurfaceOf(bed)) : new($"{liquid.Name} bed", WorldColor.Parse(liquid.Color) * 0.6f);
+}
+
 /// <summary>Flat triangles for the ground, before they follow its shape. Later coats cover earlier ones.</summary>
 /// <param name="Key">Everything the triangles depend on.</param>
 /// <param name="Min">North-west corner of a box around them.</param>
 /// <param name="Max">South-east corner of that box.</param>
-/// <param name="Color">One colour for the whole coat.</param>
+/// <param name="Paint">What the whole coat is made of.</param>
 /// <param name="Triangles">Makes the corners, three per triangle.</param>
-internal readonly record struct Coat(object Key, Vector2 Min, Vector2 Max, Vector3 Color, Func<List<Vector2>> Triangles)
+internal readonly record struct Coat(object Key, Vector2 Min, Vector2 Max, Paint Paint, Func<List<Vector2>> Triangles)
 {
     /// <summary>The same shape as one convex outline, when it is one.</summary>
     public Vector2[]? Outline { get; init; }
@@ -20,8 +32,8 @@ internal readonly record struct Coat(object Key, Vector2 Min, Vector2 Max, Vecto
 /// <summary>What roads look like from above: pavements, surfaces and lines. The editor and the exporter share it.</summary>
 internal static class RoadPaint
 {
-    public static readonly Vector3 SidewalkColor = new(0.66f, 0.65f, 0.66f), AsphaltColor = new(0.21f, 0.21f, 0.25f),
-        DirtColor = new(0.55f, 0.43f, 0.31f), WhiteLine = new(0.85f, 0.85f, 0.85f), YellowLine = new(0.93f, 0.72f, 0.25f);
+    public static readonly Paint Sidewalk = new("Pavement", new(0.66f, 0.65f, 0.66f)),
+        WhiteLine = new("White line", new(0.85f, 0.85f, 0.85f)), YellowLine = new("Yellow line", new(0.93f, 0.72f, 0.25f));
 
     public static List<(Road Road, RoadCurve Curve)> RoadsOf(World world) => [.. world.All<Road>().Select(r => (r, world.CurveOf(r)))];
 
@@ -32,28 +44,29 @@ internal static class RoadPaint
         var allEnds = EndsOf(allRoads);
         var ends = EndsOf(roads);
 
-        // All pavements first, then all asphalt on top: the asphalt cuts the junctions open by itself.
+        // All pavements first, then the surfaces on top: they cut the junctions open by themselves.
         foreach (var (road, curve) in roads)
-            if (road.SidewalkWidth > 0) yield return RibbonCoat(curve, road.GetWidth() / 2 + road.SidewalkWidth, SidewalkColor);
+            if (road.SidewalkWidth > 0) yield return RibbonCoat(curve, road.GetWidth() / 2 + road.SidewalkWidth, Sidewalk);
         foreach (var node in ends)
             if (node.Any(r => r.SidewalkWidth > 0))
                 yield return DiscCoat(world.Get<RoadNode>(node.Key).Position.Flat(),
-                    node.Where(r => r.SidewalkWidth > 0).Max(r => r.GetWidth() / 2 + r.SidewalkWidth), SidewalkColor);
+                    node.Where(r => r.SidewalkWidth > 0).Max(r => r.GetWidth() / 2 + r.SidewalkWidth), Sidewalk);
 
-        foreach (var surface in new[] { RoadSurface.Dirt, RoadSurface.Asphalt })
+        var library = world.Info.Library;
+        foreach (var surface in roads.Select(r => r.Road.Surface).Distinct().OrderBy(s => library.FindSurface(s) is { } found ? library.Surfaces.IndexOf(found) : -1))
         {
-            var color = surface == RoadSurface.Dirt ? DirtColor : AsphaltColor;
+            var paint = Paint.Of(library.SurfaceOf(surface));
             foreach (var (road, curve) in roads)
-                if (road.Surface == surface) yield return RibbonCoat(curve, road.GetWidth() / 2, color);
+                if (road.Surface == surface) yield return RibbonCoat(curve, road.GetWidth() / 2, paint);
             foreach (var node in ends)
                 if (node.Any(r => r.Surface == surface))
                     yield return DiscCoat(world.Get<RoadNode>(node.Key).Position.Flat(),
-                        node.Where(r => r.Surface == surface).Max(r => r.GetWidth() / 2), color);
+                        node.Where(r => r.Surface == surface).Max(r => r.GetWidth() / 2), paint);
         }
 
         foreach (var (road, curve) in roads)
         {
-            if (road.Surface != RoadSurface.Asphalt) continue;
+            if (!road.Lines) continue;
             float trimStart = JunctionRadius(road.StartNode), trimEnd = JunctionRadius(road.EndNode);
             var (min, max) = Bounds(curve, road.GetWidth() / 2);
             foreach (var centre in new[] { false, true })
@@ -69,10 +82,10 @@ internal static class RoadPaint
     public static ILookup<string, Road> EndsOf(IEnumerable<(Road Road, RoadCurve Curve)> roads) =>
         roads.SelectMany(r => new[] { (Node: r.Road.StartNode, r.Road), (Node: r.Road.EndNode, r.Road) }).ToLookup(x => x.Node, x => x.Road);
 
-    private static Coat RibbonCoat(RoadCurve curve, float halfWidth, Vector3 color)
+    private static Coat RibbonCoat(RoadCurve curve, float halfWidth, Paint paint)
     {
         var (min, max) = Bounds(curve, halfWidth);
-        return new(("ribbon", curve, halfWidth, color), min, max, color, () =>
+        return new(("ribbon", curve, halfWidth, paint), min, max, paint, () =>
         {
             var triangles = new List<Vector2>();
             Ribbon(FlatLine(curve), 0, halfWidth, triangles);
@@ -80,8 +93,8 @@ internal static class RoadPaint
         });
     }
 
-    private static Coat DiscCoat(Vector2 center, float radius, Vector3 color) =>
-        new(("disc", center, radius, color), center - new Vector2(radius), center + new Vector2(radius), color, () => Disc(center, radius))
+    private static Coat DiscCoat(Vector2 center, float radius, Paint paint) =>
+        new(("disc", center, radius, paint), center - new Vector2(radius), center + new Vector2(radius), paint, () => Disc(center, radius))
         {
             Outline = Circle(center, radius)
         };

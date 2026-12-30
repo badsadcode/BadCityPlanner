@@ -1,14 +1,14 @@
 @tool
 extends EditorScenePostImportPlugin
 ## Runs whenever Godot imports a 3D file. Files that come from Bad City Planner get what glTF cannot
-## carry: collision, lamps that shine, sound areas, and your own models in place of the boxes.
+## carry: collision, lamps that shine, sound areas, and scenes of yours in place of objects.
 ##
 ## The exporter puts the data of every object, road, area and note in the metadata "extras" of its
 ## node. docs/gltf-export.md in the repository describes it.
 
 ## Things you should be able to drive through.
 const WITHOUT_COLLISION := ["nature.bush"]
-## Own models live here, named after the type they replace: building.house.tscn or building.house.glb.
+## Scenes and models here replace all objects of the type they are named after: building.house.tscn or building.house.glb.
 const MODEL_FOLDER := "res://models/"
 
 var _scene: Node
@@ -21,8 +21,10 @@ func _post_process(scene: Node) -> void:
 	_shapes.clear()
 	var nodes := scene.find_children("*", "Node3D", true, false)
 	if nodes.any(func(n: Node) -> bool: return not data_of(n).is_empty()):
-		for node: Node3D in nodes:
-			_complete(node)
+		# Without a type, because an own model may have replaced nodes further down the list.
+		for node in nodes:
+			if is_instance_valid(node):
+				_complete(node)
 	_scene = null
 	_shapes.clear()
 
@@ -43,8 +45,17 @@ func _complete(node: Node3D) -> void:
 			_add_collision(node)
 		"":
 			# Water has no collision: you fall in, as you should.
-			if node.get_parent().name == "Ground" and node.name != "Sea":
+			if node.get_parent().name == "Ground" and node.name != "Sea" and not _is_in_object(node):
 				_add_collision(node)
+
+
+## Models from the library can have parts with any name.
+func _is_in_object(node: Node) -> bool:
+	while node != _scene:
+		if data_of(node).get("kind", "") == "object":
+			return true
+		node = node.get_parent()
+	return false
 
 
 func _complete_object(node: Node3D, data: Dictionary) -> void:
@@ -54,6 +65,9 @@ func _complete_object(node: Node3D, data: Dictionary) -> void:
 		return
 	if type not in WITHOUT_COLLISION:
 		_add_collision(node)
+		# An object with a model from the library has its meshes in the nodes below.
+		for part: Node3D in node.find_children("*", "MeshInstance3D", true, false):
+			_add_collision(part)
 	match type:
 		"prop.streetlight":
 			_add_lamp(node, data)
@@ -114,6 +128,9 @@ func _use_own_model(node: Node3D, type: String) -> bool:
 		var model: Node = load(path).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
 		if node is MeshInstance3D:
 			node.mesh = null
+		for part in node.get_children():
+			node.remove_child(part)
+			part.free()
 		_add(node, model, "Model")
 		return true
 	return false

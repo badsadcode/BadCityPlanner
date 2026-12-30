@@ -83,9 +83,9 @@ public static class TerrainOperations
     public static float SurfaceHeight(this World world, Vector2 position)
     {
         var height = world.Ground.Height(position);
-        if (world.Info.BaseSurface == GroundSurface.Water) height = Math.Max(height, 0);
+        if (world.Info.Library.IsLiquid(world.Info.BaseSurface)) height = Math.Max(height, 0);
         foreach (var area in world.All<Area>())
-            if (area.Surface == GroundSurface.Water && area.WaterLevel > height && Polygon.Contains(area.Points, position)) height = area.WaterLevel;
+            if (area.WaterLevel > height && world.Info.Library.IsLiquid(area.Surface) && Polygon.Contains(area.Points, position)) height = area.WaterLevel;
         return height;
     }
 

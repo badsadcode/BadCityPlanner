@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using BadCityPlanner.Core.Editing;
 using BadCityPlanner.Core.Model;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -10,26 +11,26 @@ namespace BadCityPlanner.Editor.ViewModels;
 /// <summary>Shows the selected entity's fields, or the world's settings when nothing is selected.</summary>
 public sealed partial class InspectorViewModel : ObservableObject
 {
-    public static string[] PropertyKinds { get; } = ["Text", "Number", "Yes/No", "Colour", "Reference"];
-
     private readonly EditorSession _session;
     /// <summary>What the current fields were built for; they are rebuilt when it changes.</summary>
     private string _shape = "";
 
     [ObservableProperty] private string _title = "", _subtitle = "";
-    [ObservableProperty] private bool _hasProperties, _canLevelGround;
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddPropertyCommand))] private string _newPropertyName = "";
-    [ObservableProperty] private string _newPropertyKind = PropertyKinds[0];
+    [ObservableProperty] private bool _canLevelGround;
 
     public InspectorViewModel(EditorSession session)
     {
         _session = session;
+        Properties = new PropertyList(() => Selected?.Properties, (label, name, change) =>
+        {
+            if (Selected is { Id: var id }) _session.Edit(label, e => e.Put(e.Get<Entity>(id) with { Properties = change(e.Get<Entity>(id).Properties) }), name is null ? null : $"{id}:property {name}");
+        });
         session.Changed += Refresh;
         Refresh();
     }
 
     public ObservableCollection<Field> Fields { get; } = [];
-    public ObservableCollection<Field> CustomFields { get; } = [];
+    public PropertyList Properties { get; }
 
     private Entity? Selected =>
         _session.Selection.Count == 1 && _session.World.TryGet<Entity>(_session.Selection.First(), out var e) ? e : null;
@@ -37,32 +38,29 @@ public sealed partial class InspectorViewModel : ObservableObject
     private void Refresh()
     {
         var entity = Selected;
-        var kinds = entity?.Properties.Select(p => $"{p.Key}:{p.Value.GetType().Name}") ?? [];
-        // Water, bridges and tunnels have fields that others do not have.
-        var shape = $"{(entity as Area)?.Surface}|{(entity as Road)?.Structure}|{_session.World.GetHashCode()}|{entity?.Id}|{_session.Selection.Count}|{string.Join('|', kinds)}";
+        // Liquids, bridges and tunnels have fields that others do not have.
+        var shape = $"{(entity as Area)?.Surface}|{(entity as Road)?.Structure}|{_session.World.GetHashCode()}|{RuntimeHelpers.GetHashCode(_session.Library)}|{entity?.Id}|{_session.Selection.Count}";
         if (shape == _shape)
         {
-            foreach (var field in Fields.Concat(CustomFields)) field.Refresh();
+            foreach (var field in Fields) field.Refresh();
         }
         else
         {
             _shape = shape;
             Fields.Clear();
-            CustomFields.Clear();
             if (entity is not null) BuildEntity(entity);
             else if (_session.Selection.Count == 0) BuildWorld();
         }
-        HasProperties = entity is not null;
+        Properties.Refresh(entity?.Id ?? "");
         CanLevelGround = _session.Selection.Any(new WorldEdit(_session.World).CanLevelUnder);
         (Title, Subtitle) = entity is not null ? (TypeName(entity), entity.Id)
             : _session.Selection.Count > 1 ? ($"{_session.Selection.Count} selected", "Move, rotate, duplicate or delete them together")
             : ("World", "Nothing selected");
-        AddPropertyCommand.NotifyCanExecuteChanged();
     }
 
-    private static string TypeName(Entity entity) => entity switch
+    private string TypeName(Entity entity) => entity switch
     {
-        WorldObject o => ObjectCatalog.Find(o.Type)?.DisplayName ?? o.Type,
+        WorldObject o => _session.Library.FindObject(o.Type)?.Name ?? o.Type,
         RoadNode => "Junction",
         _ => entity.GetType().Name
     };
@@ -70,7 +68,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     private void BuildWorld()
     {
         Fields.Add(new TextField("Name", () => _session.World.Info.Name, v => SetInfo("name", i => i with { Name = v })));
-        Fields.Add(ChoiceField.Of("Base ground", () => _session.World.Info.BaseSurface,
+        Fields.Add(ChoiceField.Keyed("Base ground", Surfaces(), () => _session.World.Info.BaseSurface,
             v => SetInfo("base", i => i with { BaseSurface = v })));
 
         void SetInfo(string field, Func<WorldInfo, WorldInfo> change) =>
@@ -85,6 +83,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         switch (entity)
         {
             case WorldObject:
+                Fields.Add(ChoiceField.Keyed("Type", _session.Library.Objects.Select(t => (t.Key, t.Name)), () => Get<WorldObject>(id)?.Type ?? "", v => SetType(id, v)));
                 AddVector<WorldObject>(id, "Position", o => o.Position, (o, v) => o with { Position = v });
                 Fields.Add(Number<WorldObject>(id, "Rotation °", o => o.Rotation, (o, v) => o with { Rotation = v }, 0, 360, 15));
                 AddVector<WorldObject>(id, "Size", o => o.Size, (o, v) => o with { Size = v }, 0.05m);
@@ -105,19 +104,30 @@ public sealed partial class InspectorViewModel : ObservableObject
                 Fields.Add(Number<Road>(id, "Pavement", r => r.SidewalkWidth, (r, v) => r with { SidewalkWidth = v }, 0, 20, 0.5m));
                 Fields.Add(new BoolField("One-way", () => Get<Road>(id)?.OneWay ?? false,
                     v => Set<Road>(id, "one-way", r => r with { OneWay = v })));
-                Fields.Add(ChoiceField.Of("Surface", () => Get<Road>(id)?.Surface ?? default,
+                Fields.Add(ChoiceField.Keyed("Surface", Surfaces(liquids: false), () => Get<Road>(id)?.Surface ?? "",
                     v => Set<Road>(id, "surface", r => r with { Surface = v })));
+                Fields.Add(new BoolField("Lines", () => Get<Road>(id)?.Lines ?? false, v => Set<Road>(id, "lines", r => r with { Lines = v })));
                 break;
             case Area:
-                Fields.Add(ChoiceField.Of("Surface", () => Get<Area>(id)?.Surface ?? default,
+                Fields.Add(ChoiceField.Keyed("Surface", Surfaces(), () => Get<Area>(id)?.Surface ?? "",
                     v => Set<Area>(id, "surface", a => a with { Surface = v, WaterLevel = _session.World.LevelForWater(a.Points) })));
-                if (entity is Area { Surface: GroundSurface.Water })
+                if (entity is Area area && _session.Library.IsLiquid(area.Surface))
                     Fields.Add(Number<Area>(id, "Water level", a => a.WaterLevel, (a, v) => a with { WaterLevel = v }, -1000, 1000, 0.5m));
                 Fields.Add(Number<Area>(id, "Layer", a => a.Layer, (a, v) => a with { Layer = (int)v }, -1000, 1000));
                 break;
         }
-        foreach (var (name, value) in entity.Properties) CustomFields.Add(BuildProperty(id, name, value));
     }
+
+    private IEnumerable<(string Key, string Name)> Surfaces(bool liquids = true) =>
+        _session.Library.Surfaces.Where(s => liquids || !s.Liquid).Select(s => (s.Key, s.Name));
+
+    private void SetType(string id, string key) => _session.Edit("Change type", e =>
+    {
+        var obj = e.Get<WorldObject>(id);
+        if (_session.Library.FindObject(key) is not { } now) return;
+        // Without the old type there is no telling what was changed on the object, so it keeps everything.
+        e.Put(_session.Library.FindObject(obj.Type) is { } old ? obj.Follow(old, now) : obj with { Type = key });
+    });
 
     private NumberField NodeHeight(string node, string label) =>
         Number<RoadNode>(node, label, n => n.Position.Y, (n, v) => n with { Position = n.Position with { Y = v } }, -1000, 1000);
@@ -132,47 +142,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         Fields.Add(Text<Note>(id, "About (ID)", n => n.Target ?? "", (n, v) => n with { Target = v.Trim() is { Length: > 0 } t ? t : null }));
     }
 
-    private Field BuildProperty(string id, string name, PropertyValue value)
-    {
-        var remove = new RelayCommand(() => _session.Edit($"Remove {name}", e =>
-        {
-            var entity = e.Get<Entity>(id);
-            e.Put(entity with { Properties = entity.Properties.Remove(name) });
-        }));
-        return value switch
-        {
-            NumberValue v => new NumberField(name, () => Read(v).Value, x => Write(new NumberValue(x))) { RemoveCommand = remove },
-            BoolValue v => new BoolField(name, () => Read(v).Value, x => Write(new BoolValue(x))) { RemoveCommand = remove },
-            ColorValue v => new ColorField(name, () => Read(v).Hex, x => Write(new ColorValue(x))) { RemoveCommand = remove },
-            ReferenceValue v => new TextField($"{name} → ID", () => Read(v).Id, x => Write(new ReferenceValue(x.Trim()))) { RemoveCommand = remove },
-            TextValue v => new TextField(name, () => Read(v).Value, x => Write(new TextValue(x))) { RemoveCommand = remove },
-            _ => throw new NotSupportedException($"No field for {value.GetType().Name}")
-        };
-
-        T Read<T>(T fallback) where T : PropertyValue => Get<Entity>(id)?.Properties.GetValueOrDefault(name) as T ?? fallback;
-        void Write(PropertyValue v) => Set<Entity>(id, $"property {name}", e => e with { Properties = e.Properties.SetItem(name, v) });
-    }
-
     [RelayCommand] private void LevelGround() => _session.LevelUnderSelection();
-
-    private bool CanAddProperty =>
-        NewPropertyName.Trim() is { Length: > 0 } name && Selected is { } entity && !entity.Properties.ContainsKey(name);
-
-    [RelayCommand(CanExecute = nameof(CanAddProperty))]
-    private void AddProperty()
-    {
-        var (id, name) = (Selected!.Id, NewPropertyName.Trim());
-        PropertyValue value = Array.IndexOf(PropertyKinds, NewPropertyKind) switch
-        {
-            1 => new NumberValue(0), 2 => new BoolValue(false), 3 => new ColorValue("#ffffff"), 4 => new ReferenceValue(""), _ => new TextValue("")
-        };
-        NewPropertyName = "";
-        _session.Edit($"Add {name}", e =>
-        {
-            var entity = e.Get<Entity>(id);
-            e.Put(entity with { Properties = entity.Properties.SetItem(name, value) });
-        });
-    }
 
     private T? Get<T>(string id) where T : Entity => _session.World.TryGet<T>(id, out var entity) ? entity : null;
 

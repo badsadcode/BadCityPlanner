@@ -14,41 +14,13 @@
     <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
     <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SaveAsCommand}" />
     <KeyBinding Gesture="Ctrl+E" Command="{Binding ExportCommand}" />
+    <KeyBinding Gesture="Ctrl+L" Command="{Binding EditLibraryCommand}" />
     <KeyBinding Gesture="F5" Command="{Binding ReloadCommand}" />
     <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
     <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
     <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding RedoCommand}" />
     <KeyBinding Gesture="Ctrl+D" Command="{Binding DuplicateCommand}" />
   </Window.KeyBindings>
-
-  <Window.DataTemplates>
-    <DataTemplate DataType="vm:TextField">
-      <TextBox Text="{Binding Value}" AcceptsReturn="{Binding IsMultiline}" MinHeight="{Binding MinHeight}" TextWrapping="{Binding Wrapping}" />
-    </DataTemplate>
-    <DataTemplate DataType="vm:NumberField">
-      <NumericUpDown Value="{Binding Value}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Increment="{Binding Step}" FormatString="0.###" />
-    </DataTemplate>
-    <DataTemplate DataType="vm:BoolField">
-      <CheckBox IsChecked="{Binding Value}" />
-    </DataTemplate>
-    <DataTemplate DataType="vm:ColorField">
-      <ColorPicker Color="{Binding Value}" IsAlphaEnabled="False" IsAlphaVisible="False" HorizontalAlignment="Stretch" />
-    </DataTemplate>
-    <DataTemplate DataType="vm:ChoiceField">
-      <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}" HorizontalAlignment="Stretch" />
-    </DataTemplate>
-  </Window.DataTemplates>
-
-  <Window.Resources>
-    <DataTemplate x:Key="FieldRow" DataType="vm:Field">
-      <Grid ColumnDefinitions="96,*,Auto" Margin="0,3">
-        <TextBlock Classes="muted" Text="{Binding Label}" VerticalAlignment="Top" Margin="0,8,8,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
-        <ContentControl Grid.Column="1" Content="{Binding}" />
-        <Button Grid.Column="2" Classes="bar" Content="✕" Margin="4,0,0,0" ToolTip.Tip="Remove property"
-                Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" />
-      </Grid>
-    </DataTemplate>
-  </Window.Resources>
 
   <DockPanel>
     <Border DockPanel.Dock="Top" Classes="toolbar" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,6">
@@ -73,6 +45,7 @@
           <Button Classes="bar" Content="Export" Command="{Binding ExportCommand}" ToolTip.Tip="Export as glTF for a game engine or Blender (Ctrl+E)" />
           <Button Classes="bar" Content="Reload" Command="{Binding ReloadCommand}" ToolTip.Tip="Read the files again, e.g. after notes were answered (F5)" />
           <Button Classes="bar" Content="Sample" Command="{Binding OpenSampleCommand}" ToolTip.Tip="Open the sample island" />
+          <Button Classes="bar" Content="Library" Command="{Binding EditLibraryCommand}" ToolTip.Tip="Object types, surfaces and roads of this world (Ctrl+L)" Margin="14,0,0,0" />
           <Button Classes="bar" Content="Undo" Command="{Binding UndoCommand}" ToolTip.Tip="{Binding UndoTip}" Margin="14,0,0,0" />
           <Button Classes="bar" Content="Redo" Command="{Binding RedoCommand}" ToolTip.Tip="{Binding RedoTip}" />
         </StackPanel>
@@ -119,6 +92,9 @@
         </StackPanel>
         <CheckBox DockPanel.Dock="Top" Content="Level the ground" IsChecked="{Binding LevelGround}" IsVisible="{Binding CanLevelNew}" Margin="8,0,0,6"
                   ToolTip.Tip="Make the ground fit new buildings and roads" />
+        <TextBox DockPanel.Dock="Top" PlaceholderText="Filter" Text="{Binding PaletteFilter}" IsVisible="{Binding IsPlacing}" Margin="8,0,8,6" />
+        <Button DockPanel.Dock="Bottom" Content="Edit library…" Command="{Binding EditLibraryCommand}" IsVisible="{Binding UsesLibrary}" Margin="8,6,8,0"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Add your own types and models (Ctrl+L)" />
         <Panel>
           <StackPanel IsVisible="{Binding IsShapingTerrain}">
             <ListBox ItemsSource="{x:Static vm:MainViewModel.TerrainModes}" SelectedItem="{Binding SelectedTerrainMode}">
@@ -138,7 +114,7 @@
               <Slider Minimum="1" Maximum="40" Value="{Binding BrushStrength}" />
             </StackPanel>
           </StackPanel>
-          <ListBox ItemsSource="{x:Static vm:MainViewModel.Palette}" SelectedItem="{Binding SelectedPaletteItem}" IsVisible="{Binding IsPlacing}">
+          <ListBox ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}" IsVisible="{Binding IsPlacing}">
             <ListBox.ItemTemplate>
               <DataTemplate DataType="vm:PaletteItem">
                 <DockPanel>
@@ -149,9 +125,9 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <ListBox ItemsSource="{x:Static vm:MainViewModel.RoadPresets}" SelectedItem="{Binding SelectedRoadPreset}" IsVisible="{Binding IsDrawingRoad}">
+          <ListBox ItemsSource="{Binding RoadTypes}" SelectedItem="{Binding SelectedRoadType}" IsVisible="{Binding IsDrawingRoad}">
             <ListBox.ItemTemplate>
-              <DataTemplate DataType="ed:RoadPreset">
+              <DataTemplate DataType="vm:RoadItem">
                 <StackPanel>
                   <TextBlock Text="{Binding Name}" />
                   <TextBlock Classes="muted" Text="{Binding Description}" />
@@ -159,12 +135,12 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <ListBox ItemsSource="{x:Static vm:MainViewModel.Surfaces}" SelectedItem="{Binding SelectedSurface}" IsVisible="{Binding IsDrawingArea}">
+          <ListBox ItemsSource="{Binding Surfaces}" SelectedItem="{Binding SelectedSurface}" IsVisible="{Binding IsDrawingArea}">
             <ListBox.ItemTemplate>
               <DataTemplate DataType="vm:SurfaceItem">
                 <DockPanel>
                   <Border Width="14" Height="14" CornerRadius="4" Background="{Binding Swatch}" Margin="0,0,10,0" />
-                  <TextBlock Text="{Binding Surface}" />
+                  <TextBlock Text="{Binding Name}" />
                 </DockPanel>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -188,15 +164,7 @@
               <ItemsControl x:Name="FieldList" ItemsSource="{Binding Inspector.Fields}" ItemTemplate="{StaticResource FieldRow}" />
               <Button Content="Level ground underneath" Command="{Binding Inspector.LevelGroundCommand}" IsVisible="{Binding Inspector.CanLevelGround}"
                       Margin="0,8,0,0" ToolTip.Tip="Fit the ground to the selected objects and roads (G)" />
-              <StackPanel IsVisible="{Binding Inspector.HasProperties}" Margin="0,12,0,0">
-                <TextBlock Classes="heading" Text="Custom properties" Margin="0,0,0,4" />
-                <ItemsControl ItemsSource="{Binding Inspector.CustomFields}" ItemTemplate="{StaticResource FieldRow}" />
-                <Grid ColumnDefinitions="*,100,Auto" Margin="0,6,0,0">
-                  <TextBox PlaceholderText="New property" Text="{Binding Inspector.NewPropertyName}" />
-                  <ComboBox Grid.Column="1" Margin="4,0" ItemsSource="{x:Static vm:InspectorViewModel.PropertyKinds}" SelectedItem="{Binding Inspector.NewPropertyKind}" HorizontalAlignment="Stretch" />
-                  <Button Grid.Column="2" Content="Add" Command="{Binding Inspector.AddPropertyCommand}" />
-                </Grid>
-              </StackPanel>
+              <ed:PropertyListView DataContext="{Binding Inspector.Properties}" />
             </StackPanel>
           </ScrollViewer>
         </DockPanel>

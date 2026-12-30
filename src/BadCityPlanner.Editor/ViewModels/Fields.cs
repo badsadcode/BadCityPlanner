@@ -78,6 +78,16 @@ public sealed class ChoiceField(string label, IReadOnlyList<string> options, Fun
     public IReadOnlyList<string> Options { get; } = options;
     protected override bool IsValid(string value) => value is not null;
 
+    /// <summary>Choices that are shown by name but known by a key.</summary>
+    public static ChoiceField Keyed(string label, IEnumerable<(string Key, string Name)> choices, Func<string> read, Action<string> write)
+    {
+        var list = choices.ToList();
+        var current = read();
+        if (list.All(c => c.Key != current)) list.Add((current, $"{current} (missing)"));
+        var names = list.Select(c => list.Count(other => other.Name == c.Name) > 1 ? $"{c.Name} ({c.Key})" : c.Name).ToList();
+        return new(label, names, () => names.ElementAtOrDefault(list.FindIndex(c => c.Key == read())) ?? "", v => write(list[names.IndexOf(v)].Key));
+    }
+
     public static ChoiceField Of<TEnum>(string label, Func<TEnum> read, Action<TEnum> write) where TEnum : struct, Enum =>
         new(label, Enum.GetNames<TEnum>(), () => read().ToString(), v => write(Enum.Parse<TEnum>(v)));
 }

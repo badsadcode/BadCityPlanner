@@ -114,7 +114,7 @@ public class ExportTests
     [Fact]
     public void Later_paint_replaces_what_is_below_it()
     {
-        _t.Do(e => e.Put(new Area { Id = "area_a", Surface = GroundSurface.Sand, Points = [new(-50, -50), new(50, -50), new(50, 50), new(-50, 50)] }));
+        _t.Do(e => e.Put(new Area { Id = "area_a", Surface = "sand", Points = [new(-50, -50), new(50, -50), new(50, 50), new(-50, 50)] }));
         _t.Build(new(-40, 0, 0), new(40, 0, 0));
         _t.Do(e => e.Raise(new(0, 30), 30, 5));
         var glb = new Glb(_t.World);
@@ -142,8 +142,8 @@ public class ExportTests
     [Fact]
     public void The_surface_is_watertight()
     {
-        _t.Do(e => e.Put(new Area { Id = "area_a", Surface = GroundSurface.Sand, Points = [new(-61, -53), new(57, -49), new(43, 71), new(-38, 50)] }));
-        _t.Do(e => e.Put(new Area { Id = "area_b", Surface = GroundSurface.Water, Layer = 1, Points = [new(-33, -4), new(34, -3), new(37, 64), new(-35, 62)] }));
+        _t.Do(e => e.Put(new Area { Id = "area_a", Surface = "sand", Points = [new(-61, -53), new(57, -49), new(43, 71), new(-38, 50)] }));
+        _t.Do(e => e.Put(new Area { Id = "area_b", Surface = "water", Layer = 1, Points = [new(-33, -4), new(34, -3), new(37, 64), new(-35, 62)] }));
         _t.Build(new(-40, 0, -3), new(90, 0, 31));
         _t.Build(new(10, 0, -90), new(-13, 0, 80));
         _t.Do(e => e.Raise(new(0, 30), 30, -5));
@@ -162,7 +162,7 @@ public class ExportTests
     public void A_pond_covers_flat_ground_but_keeps_its_bottom(float depth)
     {
         _t.Do(e => e.Raise(Vector2.Zero, 60, depth));
-        _t.Do(e => e.Put(new Area { Id = "area_pond", Surface = GroundSurface.Water, Layer = 1, Points = [new(-20, -20), new(20, -20), new(20, 20), new(-20, 20)] }));
+        _t.Do(e => e.Put(new Area { Id = "area_pond", Surface = "water", Layer = 1, Points = [new(-20, -20), new(20, -20), new(20, 20), new(-20, 20)] }));
         var stack = new Glb(_t.World).Stack(new(1.3f, 0.4f)).Select(s => s.Material);
         Assert.Equal(depth == 0 ? ["Water"] : ["Water", "Grass"], stack);
     }

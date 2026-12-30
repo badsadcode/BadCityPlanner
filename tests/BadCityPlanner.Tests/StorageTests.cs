@@ -26,7 +26,8 @@ public sealed class StorageTests : IDisposable
         var loaded = WorldStore.Load(_folder);
 
         Assert.Empty(loaded.Warnings);
-        Assert.Equal(world.Info, loaded.World.Info);
+        Assert.Equal(world.Info, loaded.World.Info with { Library = world.Info.Library });
+        Assert.True(loaded.World.Info.Library.SameAs(world.Info.Library));
         Assert.Equal(world.Entities.Select(e => e.Id).Order(), loaded.World.Entities.Select(e => e.Id).Order());
         WorldStore.Save(loaded.World, _folder);
         Assert.Equal(before, Files());
@@ -44,7 +45,7 @@ public sealed class StorageTests : IDisposable
         WorldStore.Save(new World(entities: [a, b]), _folder);
 
         var loaded = WorldStore.Load(_folder);
-        Assert.Empty(loaded.Warnings);
+        Assert.Contains("mod.unknown", Assert.Single(loaded.Warnings));
         Assert.Equal(properties, loaded.World.Get<WorldObject>("obj_a").Properties);
         Assert.Equal("mod.unknown", loaded.World.Get<WorldObject>("obj_b").Type);
         Assert.Contains("Żabka", Files()[Path.Combine("tiles", "tile_0_0.json")]);

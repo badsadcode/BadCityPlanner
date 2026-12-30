@@ -18,19 +18,23 @@ Metres, Y up, X east, north is -Z: the same as in the [world format](world-forma
   Ground     one mesh per 256 m terrain tile ("Ground X Z"), plus "Sea" or "Surroundings" up to 2 km further out
   Roads      one node per road; bridges and tunnels have their mesh here, ground roads are part of the ground
   Areas      one node per area; water areas have their mesh here, the others are part of the ground
-  Buildings, Nature, Props, Markers, Other    one node per object
+  Buildings, Nature, Props, …    one node per object, grouped by the category of its type
   Notes      one empty node per note
 ```
 
 - A node is called by its name or type, followed by its ID: `Starfish Bridge road_3pszqd28`. The ID never changes.
 - `extras` on a node holds the entity as it is in the world files, custom properties included, plus `kind`:
   `object`, `road`, `area` or `note`.
-- The origin of an object is the centre of its base and its scale is 1. To use a real model, put it at the node.
-  Objects that look the same share a mesh.
+- The origin of an object is the centre of its base and its scale is 1.
+- An object whose type has a model in the library has a child node `Model` with everything in that file: nodes,
+  materials and textures. The child is moved and scaled so that it fits. Objects share the meshes and textures.
+  Animations, bones, lights and cameras are left out.
+- Other objects have a simple shape as their mesh. Objects that look the same share it.
 - Markers are empty nodes, because a spawn point is not something to bump into.
-- Materials have fixed names: `Grass`, `Sand`, `Concrete`, `Dirt`, `Water`, `Asphalt`, `Pavement`, `Dirt road`,
-  `White line`, `Yellow line`, `Bridge concrete`, `Tunnel portal`, `Tunnel wall`, `Tunnel ceiling`. Objects use their
-  colour, e.g. `#e08fa0`, with ` windows` or ` glow` behind it. Replace them in the engine by name.
+- Materials are named after the surfaces in the library, such as `Grass` or `Asphalt`. The other names are fixed:
+  `Pavement`, `White line`, `Yellow line`, `Bridge concrete`, `Tunnel portal`, `Tunnel wall`, `Tunnel ceiling`. Simple
+  shapes use their colour, e.g. `#e08fa0`, with ` windows` or ` glow` behind it. Every name is there once; a second
+  material with the same name gets a number. Replace them in the engine by name.
 
 ## Good to know
 

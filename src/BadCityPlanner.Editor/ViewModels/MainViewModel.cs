@@ -5,6 +5,7 @@ using BadCityPlanner.Core.Model;
 using BadCityPlanner.Core.Samples;
 using BadCityPlanner.Core.Storage;
 using BadCityPlanner.Editor.Export;
+using BadCityPlanner.Editor.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -13,12 +14,31 @@ namespace BadCityPlanner.Editor.ViewModels;
 public sealed record ToolItem(Tool Tool, string Name, string Shortcut, string Hint, Geometry Icon);
 public sealed record PaletteItem(ObjectType Type)
 {
-    public string Name => Type.DisplayName;
+    public string Name => Type.Name;
     public string Category => Type.Category;
-    public IBrush Swatch { get; } = Brush.Parse(Type.Color);
+    public IBrush Swatch { get; } = SwatchOf(Type.Color);
+
+    /// <summary>Colours in files may be wrong; the map shows those in pink too.</summary>
+    public static IBrush SwatchOf(string? color)
+    {
+        var c = WorldColor.Parse(color) * 255;
+        return new SolidColorBrush(Color.FromRgb((byte)MathF.Round(c.X), (byte)MathF.Round(c.Y), (byte)MathF.Round(c.Z)));
+    }
+}
+public sealed record RoadItem(RoadType Type)
+{
+    public string Name => Type.Name;
+    public string Description => Describe(Type);
+
+    public static string Describe(RoadType type) =>
+        $"{type.Lanes} {(type.Lanes == 1 ? "lane" : "lanes")}{(type.OneWay ? ", one-way" : "")}{(type.SidewalkWidth > 0 ? ", pavements" : "")}";
 }
 public sealed record TerrainModeItem(TerrainMode Mode, string Description);
-public sealed record SurfaceItem(GroundSurface Surface, IBrush Swatch);
+public sealed record SurfaceItem(SurfaceType Type)
+{
+    public string Name => Type.Name;
+    public IBrush Swatch { get; } = PaletteItem.SwatchOf(Type.Color);
+}
 public sealed record NoteItem(Note Note, string About)
 {
     public string Text => Note.Text.Length > 0 ? Note.Text : "(empty note)";
@@ -32,7 +52,11 @@ public sealed record NoteItem(Note Note, string About)
 public interface IDialogs
 {
     Task<string?> PickFolder(string title);
+    /// <summary>Returns nothing when the dialog was cancelled.</summary>
+    Task<IReadOnlyList<string>> PickFiles(string title, string kind, string pattern, bool many);
     Task<string?> PickExportFile(string suggestedName);
+    /// <summary>Lets the user change the library of the open world.</summary>
+    Task EditLibrary(EditorSession session);
     /// <summary>
     /// Returns the index of the pressed button, or -1 when the dialog was closed.
     /// Enter presses the first button, so put the safe choice there.
@@ -44,12 +68,17 @@ public sealed partial class MainViewModel : ObservableObject
 {
     private readonly IDialogs _dialogs;
     private bool _refreshing;
+    private Library? _shownLibrary;
 
     [ObservableProperty] private string _windowTitle = "", _statusText = "", _cursorText = "", _hint = "";
     [ObservableProperty] private bool _showDoneNotes;
+    [ObservableProperty] private string _paletteFilter = "";
+    [ObservableProperty] private PaletteItem[] _palette = [];
+    [ObservableProperty] private RoadItem[] _roadTypes = [];
+    [ObservableProperty] private SurfaceItem[] _surfaces = [];
     [ObservableProperty] private string _notesTitle = "";
     [ObservableProperty] private NoteItem? _selectedNote;
-    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isShapingTerrain, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
+    [ObservableProperty] private bool _isPlacing, _isDrawingRoad, _isDrawingArea, _isShapingTerrain, _usesLibrary, _canLevelNew, _isBuildingBridge, _isBuildingTunnel, _isBuildingRaised;
 
     public MainViewModel(EditorSession session, IDialogs dialogs)
     {
@@ -79,13 +108,6 @@ public sealed partial class MainViewModel : ObservableObject
         new(Tool.Note, "Note", "N", "Click anything, or any spot, to pin a note there.",
             Geometry.Parse("M3,3 L21,3 L21,16 L13,16 L8,21 L8,16 L3,16 Z M6,7 L6,8.6 L18,8.6 L18,7 Z M6,11 L6,12.6 L14,12.6 L14,11 Z")),
     ];
-    public static PaletteItem[] Palette { get; } = [.. ObjectCatalog.Types.Select(t => new PaletteItem(t))];
-    public static RoadPreset[] RoadPresets => RoadPreset.All;
-    public static SurfaceItem[] Surfaces { get; } = [.. Enum.GetValues<GroundSurface>().Select(s =>
-    {
-        var c = Viewport.SceneBuilder.ColorOf(s) * 255;
-        return new SurfaceItem(s, new SolidColorBrush(Color.FromRgb((byte)c.X, (byte)c.Y, (byte)c.Z)));
-    })];
     public static TerrainModeItem[] TerrainModes { get; } =
     [
         new(TerrainMode.Raise, "Pull up hills"), new(TerrainMode.Lower, "Dig valleys and lake beds"),
@@ -103,18 +125,18 @@ public sealed partial class MainViewModel : ObservableObject
     }
     public PaletteItem? SelectedPaletteItem
     {
-        get => Palette.First(p => p.Type == Session.PlaceType);
-        set { if (value is not null) Session.PlaceType = value.Type; }
+        get => Palette.FirstOrDefault(p => p.Type == Session.PlaceType);
+        set { if (value is not null) Session.PlaceKey = value.Type.Key; }
     }
-    public RoadPreset? SelectedRoadPreset
+    public RoadItem? SelectedRoadType
     {
-        get => RoadPresets.First(p => p.Style == Session.RoadStyle);
-        set { if (value is not null) Session.RoadStyle = value.Style; }
+        get => RoadTypes.FirstOrDefault(r => r.Type == Session.RoadType);
+        set { if (value is not null) Session.RoadKey = value.Type.Key; }
     }
     public SurfaceItem? SelectedSurface
     {
-        get => Surfaces.First(s => s.Surface == Session.AreaSurface);
-        set { if (value is not null) Session.AreaSurface = value.Surface; }
+        get => Surfaces.FirstOrDefault(s => s.Type == Session.AreaSurface);
+        set { if (value is not null) Session.AreaKey = value.Type.Key; }
     }
     public TerrainModeItem? SelectedTerrainMode
     {
@@ -168,6 +190,8 @@ public sealed partial class MainViewModel : ObservableObject
         IsDrawingRoad = Session.Tool == Tool.Road;
         IsDrawingArea = Session.Tool == Tool.Area;
         IsShapingTerrain = Session.Tool == Tool.Terrain;
+        UsesLibrary = IsPlacing || IsDrawingRoad || IsDrawingArea;
+        if (!ReferenceEquals(_shownLibrary, Session.Library)) ShowLibrary();
         IsBuildingBridge = Session.RoadStructure == RoadStructure.Bridge;
         IsBuildingTunnel = Session.RoadStructure == RoadStructure.Tunnel;
         IsBuildingRaised = IsBuildingBridge || IsBuildingTunnel;
@@ -184,6 +208,23 @@ public sealed partial class MainViewModel : ObservableObject
         ReloadCommand.NotifyCanExecuteChanged();
         _refreshing = false;
     }
+
+    private void ShowLibrary()
+    {
+        _shownLibrary = Session.Library;
+        // The lists forget their selection when they get new items.
+        var (place, road, surface) = (Session.PlaceKey, Session.RoadKey, Session.AreaKey);
+        Palette = [.. Session.Library.Objects.OrderBy(t => t.Category, StringComparer.CurrentCultureIgnoreCase).Select(t => new PaletteItem(t))
+            .Where(p => p.Name.Contains(PaletteFilter, StringComparison.CurrentCultureIgnoreCase) || p.Category.Contains(PaletteFilter, StringComparison.CurrentCultureIgnoreCase))];
+        RoadTypes = [.. Session.Library.Roads.Select(t => new RoadItem(t))];
+        Surfaces = [.. Session.Library.Surfaces.Select(t => new SurfaceItem(t))];
+        (Session.PlaceKey, Session.RoadKey, Session.AreaKey) = (place, road, surface);
+        OnPropertyChanged(nameof(SelectedPaletteItem));
+        OnPropertyChanged(nameof(SelectedRoadType));
+        OnPropertyChanged(nameof(SelectedSurface));
+    }
+
+    partial void OnPaletteFilterChanged(string value) => ShowLibrary();
 
     private void RefreshNotes()
     {
@@ -204,7 +245,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (note.Target is null) return $"at {note.Position.X:0}, {note.Position.Z:0}";
         if (!Session.World.TryGet<Entity>(note.Target, out var target)) return $"{note.Target} (missing)";
         if (target.Name.Length > 0) return target.Name;
-        return target is WorldObject o ? ObjectCatalog.Find(o.Type)?.DisplayName ?? o.Type : target.GetType().Name;
+        return target is WorldObject o ? Session.Library.FindObject(o.Type)?.Name ?? o.Type : target.GetType().Name;
     }
 
     partial void OnShowDoneNotesChanged(bool value) => Refresh();
@@ -225,6 +266,8 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUndo))] private void Undo() => Session.History.Undo();
     [RelayCommand(CanExecute = nameof(CanRedo))] private void Redo() => Session.History.Redo();
     [RelayCommand] private void Duplicate() => Session.DuplicateSelection();
+
+    [RelayCommand] private Task EditLibrary() => _dialogs.EditLibrary(Session);
 
     [RelayCommand]
     private async Task New()
@@ -281,8 +324,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var result = WorldStore.Load(folder);
             Session.Open(result.World, folder);
-            if (result.Warnings.Count > 0)
-                await _dialogs.Ask("The world has loose ends", string.Join("\n", result.Warnings.Take(12)), "OK");
+            var warnings = result.Warnings.Concat(result.World.Info.Library.Models
+                .Select(m => (Name: m.Key, Problem: ModelCache.ProblemWith(m.Value))).Where(m => m.Problem is not null).Select(m => $"Model '{m.Name}': {m.Problem}")).ToList();
+            if (warnings.Count > 0) await _dialogs.Ask("The world has loose ends", string.Join("\n", warnings.Take(12)), "OK");
         }
         catch (Exception e) when (e is WorldFormatException or IOException or UnauthorizedAccessException)
         {

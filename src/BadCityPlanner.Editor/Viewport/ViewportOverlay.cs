@@ -62,7 +62,7 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
                 break;
             case Area area:
                 Vector3[] outline = [.. area.Points.Append(area.Points[0]).Select(p => p.Lift(area.WaterLevel))];
-                if (area.Surface == GroundSurface.Water) DrawLine(context, SelectionPen, outline);
+                if (Session.World.Info.Library.IsLiquid(area.Surface)) DrawLine(context, SelectionPen, outline);
                 else DrawOnGround(context, SelectionPen, outline);
                 break;
         }
@@ -88,10 +88,10 @@ internal sealed class ViewportOverlay(WorldViewport view) : Control
         switch (Session.Tool)
         {
             case Tool.Place:
-                DrawBox(context, PreviewPen, Session.PlaceType.Create(cursor, view.PlaceRotation));
+                if (Session.PlaceType is { } type) DrawBox(context, PreviewPen, type.Create(cursor, view.PlaceRotation));
                 break;
             case Tool.Road:
-                var half = Session.RoadStyle.GetWidth() / 2;
+                var half = Session.NewRoad.GetWidth() / 2;
                 if (HeightNote(cursor).Length == 0) DrawOnGround(context, PreviewPen, Circle(cursor, half));
                 else
                 {

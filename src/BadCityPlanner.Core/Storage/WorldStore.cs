@@ -18,7 +18,7 @@ public sealed record LoadResult(World World, IReadOnlyList<string> Warnings);
 /// <summary>Reads and writes a world folder. The layout is described in docs/world-format.md.</summary>
 public static partial class WorldStore
 {
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
     private const int OldestFormatVersion = 1;
     public const string WorldFileName = "world.json";
     private const string NotesFileName = "notes.json";
@@ -79,7 +79,7 @@ public static partial class WorldStore
         string[] paths =
         [
             Path.Combine(folder, WorldFileName), Path.Combine(folder, NotesFileName),
-            .. TilePaths(folder, TilesFolder), .. TilePaths(folder, TerrainFolder)
+            .. LibraryStore.PathsIn(folder), .. TilePaths(folder, TilesFolder), .. TilePaths(folder, TerrainFolder)
         ];
         return string.Join('\n', paths.Select(p => new FileInfo(p)).Where(f => f.Exists)
             .Select(f => $"{f.Name} {f.Length} {f.LastWriteTimeUtc.Ticks}"));
@@ -109,6 +109,7 @@ public static partial class WorldStore
                 Heights = [.. terrain.Heights.Chunk(TerrainTile.Points).Select(row => new HeightRow(row))]
             });
         }
+        LibraryStore.Save(world.Info.Library, folder);
         WriteFile(Path.Combine(folder, NotesFileName), new NotesFile { Notes = Sorted<Note>(world.Entities) });
         WriteFile(Path.Combine(folder, WorldFileName), new WorldFile { FormatVersion = FormatVersion, World = world.Info });
 
@@ -120,15 +121,16 @@ public static partial class WorldStore
     public static LoadResult Load(string folder)
     {
         var file = ReadFile<WorldFile>(Path.Combine(folder, WorldFileName));
-        if (file.FormatVersion is < OldestFormatVersion or > FormatVersion)
-            throw new WorldFormatException($"This world uses format version {file.FormatVersion}; this editor reads versions {OldestFormatVersion} to {FormatVersion}.");
+        CheckVersion(file.FormatVersion);
         if (file.World.TileSize <= 0) throw new WorldFormatException($"{WorldFileName}: tileSize must be above zero.");
 
         var entities = new List<Entity>();
         foreach (var path in TilePaths(folder, TilesFolder))
         {
             var tile = ReadFile<TileFile>(path);
-            entities.AddRange([.. tile.Objects, .. tile.RoadNodes, .. tile.Roads, .. tile.Areas]);
+            // Until version 3, lines were not a choice: dirt roads had none.
+            var roads = file.FormatVersion > 3 ? tile.Roads : tile.Roads.Select(r => r with { Lines = r.Surface != "dirt" });
+            entities.AddRange([.. tile.Objects, .. tile.RoadNodes, .. roads, .. tile.Areas]);
         }
         entities.AddRange(TilePaths(folder, TerrainFolder).Select(ReadTerrain));
         var notesPath = Path.Combine(folder, NotesFileName);
@@ -137,9 +139,19 @@ public static partial class WorldStore
         var duplicate = entities.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null) throw new WorldFormatException($"ID '{duplicate.Key}' is used more than once.");
 
-        var world = new World(file.World, entities);
+        var hasLibrary = LibraryStore.Exists(folder);
+        var world = new World(hasLibrary ? file.World with { Library = LibraryStore.Load(folder) } : file.World, entities);
         CheckGeometry(world);
-        return new LoadResult(world, FindBrokenReferences(world));
+        List<string> warnings = [.. LibraryStore.FindMissing(world), .. FindBrokenReferences(world)];
+        // Older worlds never had one: they were made with what is now the standard library.
+        if (!hasLibrary && file.FormatVersion > 3) warnings.Insert(0, $"{LibraryStore.FileName} is missing. The standard library is used instead.");
+        return new LoadResult(world, warnings);
+    }
+
+    internal static void CheckVersion(int version)
+    {
+        if (version is < OldestFormatVersion or > FormatVersion)
+            throw new WorldFormatException($"This uses format version {version}; this editor reads versions {OldestFormatVersion} to {FormatVersion}.");
     }
 
     private static TerrainTile ReadTerrain(string path)
@@ -206,17 +218,22 @@ public static partial class WorldStore
     [GeneratedRegex(@"^(?:tile|terrain)_(-?\d+)_(-?\d+)\.json$", RegexOptions.IgnoreCase)]
     private static partial Regex TileName();
 
-    private static void WriteFile<T>(string path, T content)
+    internal static void WriteFile<T>(string path, T content)
     {
         var text = JsonSerializer.Serialize(content, Json) + "\n";
         if (File.Exists(path) && File.ReadAllText(path) == text) return;
-        // Write next to the target and swap, so a crash cannot leave half a file.
+        Replace(path, temporary => File.WriteAllText(temporary, text));
+    }
+
+    /// <summary>Writes next to the target and swaps, so that a crash cannot leave half a file.</summary>
+    internal static void Replace(string path, Action<string> write)
+    {
         var temporary = path + ".tmp";
-        File.WriteAllText(temporary, text);
+        write(temporary);
         File.Move(temporary, path, overwrite: true);
     }
 
-    private static T ReadFile<T>(string path)
+    internal static T ReadFile<T>(string path)
     {
         try
         {
@@ -229,7 +246,7 @@ public static partial class WorldStore
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new WorldFormatException($"{Path.GetFileName(path)} is missing. Is this a world folder?", e);
+            throw new WorldFormatException($"{Path.GetFileName(path)} is missing. Is this the right folder?", e);
         }
     }
 }

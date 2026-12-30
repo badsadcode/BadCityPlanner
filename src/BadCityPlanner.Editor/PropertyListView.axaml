@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BadCityPlanner.Editor.ViewModels"
+             x:Class="BadCityPlanner.Editor.PropertyListView"
+             x:DataType="vm:PropertyList">
+  <StackPanel IsVisible="{Binding IsVisible}" Margin="0,12,0,0">
+    <TextBlock x:Name="HeadingText" Classes="heading" Text="Custom properties" Margin="0,0,0,4" />
+    <ItemsControl ItemsSource="{Binding Fields}" ItemTemplate="{StaticResource FieldRow}" />
+    <Grid ColumnDefinitions="*,100,Auto" Margin="0,6,0,0">
+      <TextBox PlaceholderText="New property" Text="{Binding NewName}" />
+      <ComboBox Grid.Column="1" Margin="4,0" ItemsSource="{x:Static vm:PropertyList.Kinds}" SelectedItem="{Binding NewKind}" HorizontalAlignment="Stretch" />
+      <Button Grid.Column="2" Content="Add" Command="{Binding AddCommand}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

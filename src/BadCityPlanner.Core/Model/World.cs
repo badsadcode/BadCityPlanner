@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using BadCityPlanner.Core.Geometry;
 
 namespace BadCityPlanner.Core.Model;
@@ -6,10 +7,13 @@ namespace BadCityPlanner.Core.Model;
 public sealed record WorldInfo
 {
     public string Name { get; init; } = "Untitled world";
-    /// <summary>What the ground is where no area covers it. Water means a sea at height zero, for islands.</summary>
-    public GroundSurface BaseSurface { get; init; } = GroundSurface.Grass;
+    /// <summary>What the ground is where no area covers it. A liquid means a sea at height zero, for islands.</summary>
+    public string BaseSurface { get; init; } = "grass";
     /// <summary>Side of a save tile in metres.</summary>
     public int TileSize { get; init; } = 256;
+    /// <summary>What the world is built from. Saved in files of its own.</summary>
+    [JsonIgnore]
+    public Library Library { get; init; } = Library.Standard;
 }
 
 /// <summary>

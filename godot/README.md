@@ -31,9 +31,9 @@ for shop in get_tree().get_nodes_in_group("building.shop"):
 
 ## Your own models
 
-Put a scene named after a type into `models/`, such as `models/building.house.tscn` or `.glb`, and it replaces every
-box of that type. Its origin is the centre of its base, and its front looks north (-Z). It keeps its own size, whatever
-size the box had, and brings its own collision and lights.
+Models in the library of the world are in the export already. For more, such as doors that open: put a scene named after a type into `models/`, such as `models/building.house.tscn` or `.glb`, and it replaces every
+object of that type. Its origin is the centre of its base, and its front looks north (-Z). It keeps its own size, whatever
+size the object had, and brings its own collision and lights.
 
 After adding a model or a sound, select `world.glb` in Godot and press *Reimport* in the Import tab.
 

@@ -1,0 +1,85 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:BadCityPlanner.Editor.ViewModels"
+        xmlns:ed="using:BadCityPlanner.Editor"
+        xmlns:view="using:BadCityPlanner.Editor.Viewport"
+        x:Class="BadCityPlanner.Editor.LibraryWindow"
+        x:DataType="vm:LibraryViewModel"
+        Title="Library"
+        Width="1120" Height="740" MinWidth="820" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource PanelBrush}">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
+  </Window.KeyBindings>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,8">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button Content="Cancel" Command="{Binding CancelCommand}" />
+          <Button Classes="accent" Content="Apply" Command="{Binding ApplyCommand}" ToolTip.Tip="Change the library of this world. Undo takes it back." />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="Add library…" Command="{Binding ImportCommand}" ToolTip.Tip="Take over everything from another world or a saved library" />
+          <Button Content="Save library as…" Command="{Binding ExportCommand}" ToolTip.Tip="Save this library to a folder, to use it in other worlds" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="270,4,*,4,340">
+      <DockPanel Margin="10">
+        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <RadioButton GroupName="Section" Content="Objects" IsChecked="{Binding ShowsObjects}" />
+            <RadioButton GroupName="Section" Content="Surfaces" IsChecked="{Binding ShowsSurfaces}" />
+            <RadioButton GroupName="Section" Content="Roads" IsChecked="{Binding ShowsRoads}" />
+          </StackPanel>
+          <TextBox PlaceholderText="Filter" Text="{Binding Filter}" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0">
+          <Button Content="Add models (.glb)…" Command="{Binding AddModelsCommand}" IsVisible="{Binding ShowsObjects}" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" ToolTip.Tip="Makes one object type of each file" />
+          <UniformGrid Columns="3" ColumnSpacing="6">
+            <Button Content="Add" Command="{Binding AddCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Content="Duplicate" Command="{Binding DuplicateCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Content="Delete" Command="{Binding DeleteCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          </UniformGrid>
+        </StackPanel>
+        <ListBox x:Name="TypeList" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:LibraryItem">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Detail}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                <Border Width="14" Height="14" CornerRadius="4" Background="{Binding Swatch}" Margin="0,0,10,0" />
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+
+      <GridSplitter Grid.Column="1" Background="{StaticResource LineBrush}" />
+      <view:ScenePreview x:Name="Preview" Grid.Column="2" />
+      <TextBlock Grid.Column="2" FontSize="12" Foreground="White" Opacity="0.8" Text="Drag to turn, wheel to zoom" Margin="10" VerticalAlignment="Bottom" HorizontalAlignment="Left" IsHitTestVisible="False" />
+      <GridSplitter Grid.Column="3" Background="{StaticResource LineBrush}" />
+
+      <ScrollViewer Grid.Column="4" Margin="12,10,0,10">
+        <StackPanel Margin="0,0,14,0">
+          <SelectableTextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="{Binding KeyText}" Margin="0,0,0,6"
+                               ToolTip.Tip="The name used in files and exports. It never changes." />
+          <StackPanel IsVisible="{Binding IsObject}" Margin="0,0,0,8" Spacing="6">
+            <TextBlock Classes="muted" Text="{Binding ModelText}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Content="Choose model…" Command="{Binding ChooseModelCommand}" />
+              <Button Content="Remove model" Command="{Binding RemoveModelCommand}" IsVisible="{Binding HasModel}" />
+            </StackPanel>
+            <CheckBox Content="Keep proportions" IsChecked="{Binding KeepProportions}" ToolTip.Tip="Width, height and depth change together" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Fields}" ItemTemplate="{StaticResource FieldRow}" />
+          <ed:PropertyListView DataContext="{Binding Properties}" Heading="Properties of new objects" />
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</Window>

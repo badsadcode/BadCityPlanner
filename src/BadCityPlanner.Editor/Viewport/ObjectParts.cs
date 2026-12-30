@@ -9,13 +9,12 @@ namespace BadCityPlanner.Editor.Viewport;
 /// <param name="Style">A <see cref="SolidStyle"/>.</param>
 internal readonly record struct ObjectPart(SolidMesh Mesh, Matrix4x4 Transform, Vector3 Color, float Style);
 
-/// <summary>What objects look like until a real model replaces them. The editor and the exporter share it.</summary>
+/// <summary>What objects look like without a model of their own. The editor and the exporter share it.</summary>
 internal static class ObjectParts
 {
-    /// <summary>The parts depend on type, size and colour only, not on where the object is.</summary>
-    public static IEnumerable<ObjectPart> Of(WorldObject obj)
+    /// <summary>The parts depend on shape, size and colour only, not on where the object is.</summary>
+    public static IEnumerable<ObjectPart> Of(WorldObject obj, ObjectShape shape)
     {
-        var shape = ObjectCatalog.Find(obj.Type)?.Shape ?? ObjectShape.Box;
         var color = WorldColor.Parse(obj.Color);
         var (trunk, metal) = (new Vector3(0.42f, 0.30f, 0.21f), new Vector3(0.30f, 0.31f, 0.35f));
 

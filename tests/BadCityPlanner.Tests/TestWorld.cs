@@ -26,7 +26,7 @@ internal sealed class TestWorld
 
     public WorldObject Place(string type, Vector3 position)
     {
-        var obj = ObjectCatalog.Find(type)!.Create(position);
+        var obj = Library.Standard.FindObject(type)!.Create(position);
         Do(e => e.Put(obj));
         return obj;
     }

@@ -1,5 +1,6 @@
 using System.Numerics;
 using BadCityPlanner.Core.Geometry;
+using BadCityPlanner.Editor.Viewport;
 
 namespace BadCityPlanner.Editor.Export;
 
@@ -17,10 +18,10 @@ internal enum LayerKind
 
 /// <summary>Something flat that covers what was added before it.</summary>
 /// <param name="Kind">How it gets its height.</param>
-/// <param name="Color">Its colour, which also decides the material.</param>
+/// <param name="Paint">What it is made of.</param>
 /// <param name="Owner">ID of the entity it belongs to, or empty for the ground.</param>
 /// <param name="Height">Height of water.</param>
-internal sealed record Layer(LayerKind Kind, Vector3 Color, string Owner = "", float Height = 0);
+internal sealed record Layer(LayerKind Kind, Paint Paint, string Owner = "", float Height = 0);
 
 /// <summary>
 /// Turns layers that lie on top of each other into pieces that lie next to each other. The editor can

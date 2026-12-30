@@ -80,7 +80,7 @@ public class TerrainTests
     public void Levelling_makes_the_whole_footprint_flat_without_moving_the_building()
     {
         MakeHill();
-        var house = ObjectCatalog.Find("building.warehouse")!.Create(Ground.Drop(new Vector2(25, 10)), 30);
+        var house = Library.Standard.FindObject("building.warehouse")!.Create(Ground.Drop(new Vector2(25, 10)), 30);
         _t.Do(e => { e.Put(house); e.LevelUnder([house.Id]); });
 
         Assert.Equal(house, _t.World.Get<WorldObject>(house.Id));

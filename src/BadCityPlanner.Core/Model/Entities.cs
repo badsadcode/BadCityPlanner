@@ -24,7 +24,7 @@ public abstract record Entity
 /// <summary>A building, tree, prop or marker. Position is the centre of its base.</summary>
 public sealed record WorldObject : Entity
 {
-    /// <summary>Key into <see cref="ObjectCatalog"/>. Unknown types are kept and drawn as plain boxes.</summary>
+    /// <summary>Key of an <see cref="ObjectType"/> in the library. Unknown types are kept and drawn as plain boxes.</summary>
     public required string Type { get; init; }
     public Vector3 Position { get; init; }
     /// <summary>Degrees around Y, counter-clockwise seen from above.</summary>
@@ -37,8 +37,6 @@ public sealed record RoadNode : Entity
 {
     public Vector3 Position { get; init; }
 }
-
-public enum RoadSurface { Asphalt, Dirt }
 
 /// <summary>
 /// Ground roads follow the terrain between their nodes. Bridges and tunnels ignore it and follow
@@ -59,7 +57,10 @@ public sealed record Road : Entity
     public float LaneWidth { get; init; } = 3.5f;
     public float SidewalkWidth { get; init; } = 2f;
     public bool OneWay { get; init; }
-    public RoadSurface Surface { get; init; }
+    /// <summary>Key of a <see cref="SurfaceType"/> in the library.</summary>
+    public string Surface { get; init; } = "asphalt";
+    /// <summary>Whether lines are painted between the lanes.</summary>
+    public bool Lines { get; init; } = true;
     public RoadStructure Structure { get; init; }
     /// <summary>How far the middle of a bridge or tunnel is above the line between its ends. Negative dips.</summary>
     public float Arch { get; init; }
@@ -70,17 +71,16 @@ public sealed record Road : Entity
     public bool FollowsGround() => Structure == RoadStructure.Ground;
 }
 
-public enum GroundSurface { Grass, Sand, Concrete, Dirt, Water }
-
 /// <summary>
 /// A polygon painted on the ground, following its shape. Higher layers cover lower ones.
-/// Water is the exception: it stays level, and ground above the water level sticks out.
+/// Liquids are the exception: they stay level, and ground above the water level sticks out.
 /// </summary>
 public sealed record Area : Entity
 {
-    public GroundSurface Surface { get; init; }
+    /// <summary>Key of a <see cref="SurfaceType"/> in the library.</summary>
+    public string Surface { get; init; } = "grass";
     public int Layer { get; init; }
-    /// <summary>Height of the surface. Only used by water.</summary>
+    /// <summary>Height of the surface. Only used by liquids.</summary>
     public float WaterLevel { get; init; }
     /// <summary>Outline as X/Z pairs, without repeating the first point.</summary>
     public ImmutableArray<Vector2> Points { get; init; } = [];

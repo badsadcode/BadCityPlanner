@@ -1,10 +1,12 @@
-# World format, version 3
+# World format, version 4
 
 A world is a folder:
 
 ```
 world.json            name, base ground, tile size, format version
 notes.json            all notes
+library.json          the types of objects, surfaces and roads that the world can use
+models/*.glb          the 3D models of those types
 tiles/tile_X_Z.json   everything else, split by position
 terrain/terrain_X_Z.json   ground heights, only where the ground is not flat
 ```
@@ -14,8 +16,8 @@ Units are metres. X is east, Y is up, **north is -Z**. Rotations are degrees aro
 An entity lives in tile `floor(x / tileSize)`, `floor(z / tileSize)`. A road uses its start node's position, and
 an area its first point. When editing by hand you may leave an entity in the wrong tile; the next save moves it.
 
-Version 1 had no terrain and no `waterLevel`; version 2 had no bridges and tunnels. Those worlds
-still open and are saved as version 3.
+Version 1 had no terrain and no `waterLevel`; version 2 had no bridges and tunnels;
+version 3 had no library. Those worlds still open, get the standard library, and are saved as version 4.
 
 Every entity has a unique `id`, a `name` (may be empty) and `properties`. IDs never change, so use them to refer to things.
 Unknown field names are errors, so typos do not get lost.
@@ -31,20 +33,48 @@ Unknown field names are errors, so typos do not get lost.
   "roadNodes": [ { "id": "node_a", "position": [0, 0, 0] }, { "id": "node_b", "position": [80, 0, 0] } ],
   "roads": [
     { "id": "road_a", "startNode": "node_a", "endNode": "node_b", "startHandle": [20, 0, 30], "endHandle": [-20, 0, 30],
-      "lanes": 2, "laneWidth": 3.5, "sidewalkWidth": 2, "oneWay": false, "surface": "asphalt" }
+      "lanes": 2, "laneWidth": 3.5, "sidewalkWidth": 2, "oneWay": false, "lines": true, "surface": "asphalt" }
   ],
   "areas": [ { "id": "area_a", "surface": "water", "layer": 2, "points": [[0, 0], [40, 0], [40, 30]] } ]
 }
 ```
 
-- **Objects:** `position` is the centre of the base. `type` comes from `ObjectCatalog.cs`; unknown types are kept and drawn as boxes.
-- **Roads** connect two nodes; roads sharing a node form a junction. With handles, a road is a cubic Bezier curve. Handles are relative to their own end. Without them it is straight. One-way roads run from start to end. `surface` is `asphalt` or `dirt`. `sidewalkWidth` is per side.
+- **Objects:** `position` is the centre of the base. `type` is the key of an object type in the library; unknown types are kept and drawn as boxes.
+- **Roads** connect two nodes; roads sharing a node form a junction. With handles, a road is a cubic Bezier curve. Handles are relative to their own end. Without them it is straight. One-way roads run from start to end. `surface` is the key of a surface in the library. `lines` says whether it has painted lines. `sidewalkWidth` is per side.
   - `structure` is `ground`, `bridge` or `tunnel`. A ground road lies on the terrain: only its shape seen from above counts. A bridge or tunnel ignores the terrain and follows its curve in 3D, from the height of one node to the height of the other.
   - `arch` is how many metres the middle of a bridge or tunnel is above that line; negative dips. To get the 3D curve, add `arch` × 4/3 to the height of both inner control points.
   - Roads that cross without sharing a node pass over each other. The editor makes a junction only when they are less than 3 m apart in height.
   - Things on a bridge, or in a tunnel, are at the height of its surface like anything else: positions are absolute.
   - The terrain has no hole at a tunnel. The editor opens it where less than 6.3 m of ground is above the road surface; an engine has to do the same.
-- **Areas** are flat X/Z outlines. They follow the ground. Higher layers cover lower ones. `surface` is `grass`, `sand`, `concrete`, `dirt` or `water`. Water does not follow the ground: it is level at `waterLevel` (default 0), and higher ground sticks out.
+- **Areas** are flat X/Z outlines. They follow the ground. Higher layers cover lower ones. `surface` is the key of a surface in the library. Liquids do not follow the ground: they are level at `waterLevel` (default 0), and higher ground sticks out.
+
+## Library
+
+`library.json` and `models/` describe what the world is built from. A folder with only those two is a library that other
+worlds can take over with **Add library…**.
+
+```json
+{
+  "formatVersion": 4,
+  "objects": [
+    { "key": "farm.barn", "name": "Barn", "category": "Farm", "shape": "box", "size": [12, 8, 20], "color": "#b04a3a",
+      "levelGround": true, "model": "barn.glb", "modelTurn": 90, "properties": { "doors": 2 } }
+  ],
+  "surfaces": [ { "key": "water", "name": "Water", "color": "#2185a8", "liquid": true, "bed": "sand" } ],
+  "roads": [ { "key": "street", "name": "Street", "surface": "asphalt", "lanes": 2, "laneWidth": 3.5, "sidewalkWidth": 2, "oneWay": false, "lines": true } ]
+}
+```
+
+- **Keys** are what the rest of the world refers to. Change the `name` as you like, but not the `key`.
+- **Objects** in the world have their own `size`, `color` and `properties`. The ones here are what new objects start
+  with. When the library is changed in the editor, objects follow, except for what was changed on the object itself.
+  A change by hand does not reach them.
+  - `model` is a file in `models/`. It is turned by `modelTurn` (0, 90, 180 or 270), stretched to the size of the
+    object, and stands with the middle of its base on the position.
+  - `shape` is how an object without a model is drawn: `box`, `building`, `house`, `tree`, `palm`, `bush`, `rock`,
+    `streetlight` or `marker`. Markers have no mesh in exports.
+- **Surfaces**: `bed` is the ground below a liquid that is the base ground of the world. Where roads meet, surfaces later in the list cover earlier ones.
+- **Roads** in the world have all their settings themselves; a road type is only what new ones start with.
 
 ## Terrain
 

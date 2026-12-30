@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using BadCityPlanner.Core.Editing;
 using BadCityPlanner.Core.Geometry;
 using BadCityPlanner.Core.Model;
+using BadCityPlanner.Editor.Models;
 
 namespace BadCityPlanner.Editor.Viewport;
 
@@ -54,6 +56,8 @@ public sealed class SceneGeometry
     public List<(FlatPass Pass, FlatPiece Piece)> Flat { get; } = [];
     public Dictionary<SolidMesh, List<SolidInstance>> Solids { get; } =
         Enum.GetValues<SolidMesh>().ToDictionary(m => m, _ => new List<SolidInstance>());
+    /// <summary>Where each model stands: from its unit box to the world.</summary>
+    public Dictionary<Model, List<Matrix4x4>> Models { get; } = [];
 }
 
 /// <summary>
@@ -68,30 +72,27 @@ public sealed class SceneBuilder
     private Dictionary<object, (List<TerrainTile> Tiles, FlatPiece Piece)> _pieces = [], _previousPieces = [];
     private SceneGeometry _scene = new();
     private Ground _ground = new([]);
+    private Library _library = Library.Standard;
+    /// <summary>What the kept pieces were painted with.</summary>
+    private ImmutableArray<SurfaceType> _surfaces = [];
 
     public SceneGeometry Build(World world)
     {
         _scene = new SceneGeometry();
         _ground = world.Ground;
+        _library = world.Info.Library;
+        if (_library.Surfaces != _surfaces) _pieces = [];
+        _surfaces = _library.Surfaces;
         // Pieces that are not asked for in this round are dropped after it.
         (_previousPieces, _pieces) = (_pieces, []);
 
-        AddTerrain(world.Info.BaseSurface);
+        AddTerrain(_library.SurfaceOf(world.Info.BaseSurface));
         foreach (var area in world.All<Area>().OrderBy(a => a.Layer).ThenBy(a => a.Id, StringComparer.Ordinal)) AddArea(area);
         AddRoads(world);
         foreach (var obj in world.All<WorldObject>()) AddObject(obj);
         _previousPieces = [];
         return _scene;
     }
-
-    public static Vector3 ColorOf(GroundSurface surface) => surface switch
-    {
-        GroundSurface.Grass => new(0.40f, 0.60f, 0.34f),
-        GroundSurface.Sand => new(0.92f, 0.82f, 0.62f),
-        GroundSurface.Concrete => new(0.62f, 0.62f, 0.64f),
-        GroundSurface.Dirt => new(0.56f, 0.44f, 0.32f),
-        _ => new(0.13f, 0.52f, 0.66f)
-    };
 
     // ---- Pieces ----
 
@@ -138,10 +139,10 @@ public sealed class SceneBuilder
 
     // ---- Ground ----
 
-    private void AddTerrain(GroundSurface baseSurface)
+    private void AddTerrain(SurfaceType baseSurface)
     {
-        // Under a sea the ground is sand, which shows wherever it is raised above the water.
-        var color = ColorOf(baseSurface == GroundSurface.Water ? GroundSurface.Sand : baseSurface);
+        // The bed of a sea shows wherever it is raised above the water.
+        var color = (baseSurface.Liquid ? Paint.BedOf(baseSurface, _library) : Paint.Of(baseSurface)).Color;
         const float e = BaseExtent, size = TerrainTile.Metres;
         Append(FlatPass.Backdrop, Level(new(-e), new(e), 0, color, FlatStyle.Ground));
 
@@ -165,8 +166,7 @@ public sealed class SceneBuilder
                     else AddPiece(("terrain", min, color), FlatPass.Terrain, _ground.TilesUnder(min, max), () => TerrainCells(min, color));
                 }
         }
-        if (baseSurface == GroundSurface.Water)
-            Append(FlatPass.Water, Plane(new(-e), new(e), 0, ColorOf(GroundSurface.Water), FlatStyle.Water));
+        if (baseSurface.Liquid) Append(FlatPass.Water, Plane(new(-e), new(e), 0, Paint.Of(baseSurface).Color, FlatStyle.Water));
     }
 
     private IEnumerable<FlatVertex> TerrainCells(Vector2 min, Vector3 color)
@@ -210,10 +210,10 @@ public sealed class SceneBuilder
 
     private void AddArea(Area area)
     {
-        var color = ColorOf(area.Surface);
+        var (_, color, isLiquid) = Paint.Of(_library.SurfaceOf(area.Surface));
         Vector2 min = area.Points.Aggregate(Vector2.Min), max = area.Points.Aggregate(Vector2.Max);
         // Level things do not depend on the ground at all.
-        if (area.Surface == GroundSurface.Water)
+        if (isLiquid)
             AddPiece(area, FlatPass.Water, [],
                 () => Triangles().Select(p => new FlatVertex(p.Lift(area.WaterLevel), new(color, FlatStyle.Water))));
         else if (_ground.TilesUnder(min, max).Count == 0) AddPaint(area, min, max, color, FlatStyle.Ground, Triangles);
@@ -244,14 +244,21 @@ public sealed class SceneBuilder
     private void AddRoads(World world)
     {
         var roads = RoadPaint.RoadsOf(world);
-        foreach (var coat in RoadPaint.Coats(world, roads)) AddPaint(coat.Key, coat.Min, coat.Max, coat.Color, FlatStyle.Paint, coat.Triangles);
+        foreach (var coat in RoadPaint.Coats(world, roads)) AddPaint(coat.Key, coat.Min, coat.Max, coat.Paint.Color, FlatStyle.Paint, coat.Triangles);
         new StructureBuilder(_ground, (_, key, pass, tiles, build) => AddPiece(key, pass, tiles,
-            () => build().Select(v => new FlatVertex(v.Position, new(v.Color * Shade(v.Normal), FlatStyle.Paint))))).Add(world, roads);
+            () => build().Select(v => new FlatVertex(v.Position, new(v.Paint.Color * Shade(v.Normal), FlatStyle.Paint))))).Add(world, roads);
     }
 
     private void AddObject(WorldObject obj)
     {
         var placement = Matrix4x4.CreateRotationY(float.DegreesToRadians(obj.Rotation)) * Matrix4x4.CreateTranslation(obj.Position);
-        foreach (var part in ObjectParts.Of(obj)) _scene.Solids[part.Mesh].Add(new(part.Transform * placement, new(part.Color, part.Style)));
+        var type = _library.FindObject(obj.Type);
+        if (type is not null && ModelCache.Find(_library, type) is { } model)
+        {
+            if (!_scene.Models.TryGetValue(model, out var instances)) _scene.Models[model] = instances = [];
+            instances.Add(Matrix4x4.CreateRotationY(float.DegreesToRadians(type.ModelTurn)) * Matrix4x4.CreateScale(obj.Size) * placement);
+            return;
+        }
+        foreach (var part in ObjectParts.Of(obj, type?.Shape ?? ObjectShape.Box)) _scene.Solids[part.Mesh].Add(new(part.Transform * placement, new(part.Color, part.Style)));
     }
 }
